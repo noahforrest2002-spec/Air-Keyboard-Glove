@@ -1,4 +1,4 @@
-# emg-glove
+# Air-Keyboard-Glove
 
 Host-side backend for a pair of input gloves. A forearm sEMG band reads intent (clicks, key presses), IMUs in a glove track hand and finger position (cursor, which key), and this software fuses both and drives the computer as a standard keyboard and mouse.
 

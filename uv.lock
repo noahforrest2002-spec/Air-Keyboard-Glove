@@ -17,6 +17,78 @@ wheels = [
 ]
 
 [[package]]
+name = "air-keyboard-glove"
+version = "0.0.1"
+source = { editable = "." }
+dependencies = [
+    { name = "numpy" },
+    { name = "pyyaml" },
+    { name = "scipy" },
+]
+
+[package.optional-dependencies]
+ble = [
+    { name = "bleak" },
+]
+hid-desktop = [
+    { name = "pynput" },
+]
+hid-linux = [
+    { name = "evdev", marker = "sys_platform == 'linux'" },
+]
+label = [
+    { name = "mediapipe" },
+    { name = "opencv-python" },
+]
+neural = [
+    { name = "onnx" },
+    { name = "onnxruntime" },
+    { name = "torch" },
+]
+stage1 = [
+    { name = "brainflow" },
+    { name = "h5py" },
+    { name = "pylsl" },
+    { name = "pyqt6" },
+    { name = "pyqtgraph" },
+    { name = "scikit-learn" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "bleak", marker = "extra == 'ble'", specifier = ">=0.22" },
+    { name = "brainflow", marker = "extra == 'stage1'", specifier = ">=5.12" },
+    { name = "evdev", marker = "sys_platform == 'linux' and extra == 'hid-linux'", specifier = ">=1.7" },
+    { name = "h5py", marker = "extra == 'stage1'", specifier = ">=3.10" },
+    { name = "mediapipe", marker = "extra == 'label'", specifier = ">=0.10" },
+    { name = "numpy", specifier = ">=1.26" },
+    { name = "onnx", marker = "extra == 'neural'", specifier = ">=1.16" },
+    { name = "onnxruntime", marker = "extra == 'neural'", specifier = ">=1.17" },
+    { name = "opencv-python", marker = "extra == 'label'", specifier = ">=4.9" },
+    { name = "pylsl", marker = "extra == 'stage1'", specifier = ">=1.16" },
+    { name = "pynput", marker = "extra == 'hid-desktop'", specifier = ">=1.7" },
+    { name = "pyqt6", marker = "extra == 'stage1'", specifier = ">=6.6" },
+    { name = "pyqtgraph", marker = "extra == 'stage1'", specifier = ">=0.13" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "scikit-learn", marker = "extra == 'stage1'", specifier = ">=1.4" },
+    { name = "scipy", specifier = ">=1.12" },
+    { name = "torch", marker = "extra == 'neural'", specifier = ">=2.2" },
+]
+provides-extras = ["stage1", "ble", "hid-linux", "hid-desktop", "label", "neural"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=8.0" },
+    { name = "ruff", specifier = ">=0.5" },
+]
+
+[[package]]
 name = "bleak"
 version = "3.1.0"
 source = { registry = "https://pypi.org/simple" }
@@ -371,78 +443,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/15/8c/32e83f3635ae43a1863ef55b1be42ce58cee85fd13409bb8b197bca600b1/dbus_fast-5.2.0-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:cc171f8b0728626eba19ac5893cbf1a5a813120e6fd0440168ba013f941abeb8", size = 1644612, upload-time = "2026-10-02T13:41:27.943Z" },
     { url = "https://files.pythonhosted.org/packages/96/f4/13461600a4f019ff3b6eb285a6f992efcbe188b203defe7d0977634e231a/dbus_fast-5.2.0-cp315-cp315t-musllinux_1_2_riscv64.whl", hash = "sha256:5e8d93ca1b3d344c7ff5c4959e6d8ac2c6a0e794aef9d1606177647d537b7e99", size = 888703, upload-time = "2026-10-02T13:41:29.948Z" },
     { url = "https://files.pythonhosted.org/packages/bd/86/df2000ce91efb75104189fe41ffae517c6c8c1ba97f4160fa8322390f704/dbus_fast-5.2.0-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:e6f32672a446284b0d381349c91f6602356a4c017c1604fccbcc02347496be92", size = 1727655, upload-time = "2026-10-02T13:41:32.145Z" },
-]
-
-[[package]]
-name = "emg-glove"
-version = "0.0.1"
-source = { editable = "." }
-dependencies = [
-    { name = "numpy" },
-    { name = "pyyaml" },
-    { name = "scipy" },
-]
-
-[package.optional-dependencies]
-ble = [
-    { name = "bleak" },
-]
-hid-desktop = [
-    { name = "pynput" },
-]
-hid-linux = [
-    { name = "evdev", marker = "sys_platform == 'linux'" },
-]
-label = [
-    { name = "mediapipe" },
-    { name = "opencv-python" },
-]
-neural = [
-    { name = "onnx" },
-    { name = "onnxruntime" },
-    { name = "torch" },
-]
-stage1 = [
-    { name = "brainflow" },
-    { name = "h5py" },
-    { name = "pylsl" },
-    { name = "pyqt6" },
-    { name = "pyqtgraph" },
-    { name = "scikit-learn" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "bleak", marker = "extra == 'ble'", specifier = ">=0.22" },
-    { name = "brainflow", marker = "extra == 'stage1'", specifier = ">=5.12" },
-    { name = "evdev", marker = "sys_platform == 'linux' and extra == 'hid-linux'", specifier = ">=1.7" },
-    { name = "h5py", marker = "extra == 'stage1'", specifier = ">=3.10" },
-    { name = "mediapipe", marker = "extra == 'label'", specifier = ">=0.10" },
-    { name = "numpy", specifier = ">=1.26" },
-    { name = "onnx", marker = "extra == 'neural'", specifier = ">=1.16" },
-    { name = "onnxruntime", marker = "extra == 'neural'", specifier = ">=1.17" },
-    { name = "opencv-python", marker = "extra == 'label'", specifier = ">=4.9" },
-    { name = "pylsl", marker = "extra == 'stage1'", specifier = ">=1.16" },
-    { name = "pynput", marker = "extra == 'hid-desktop'", specifier = ">=1.7" },
-    { name = "pyqt6", marker = "extra == 'stage1'", specifier = ">=6.6" },
-    { name = "pyqtgraph", marker = "extra == 'stage1'", specifier = ">=0.13" },
-    { name = "pyyaml", specifier = ">=6.0" },
-    { name = "scikit-learn", marker = "extra == 'stage1'", specifier = ">=1.4" },
-    { name = "scipy", specifier = ">=1.12" },
-    { name = "torch", marker = "extra == 'neural'", specifier = ">=2.2" },
-]
-provides-extras = ["stage1", "ble", "hid-linux", "hid-desktop", "label", "neural"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pytest", specifier = ">=8.0" },
-    { name = "ruff", specifier = ">=0.5" },
 ]
 
 [[package]]

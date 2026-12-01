@@ -1,5 +1,5 @@
 [project]
-name = "emg-glove"
+name = "air-keyboard-glove"
 version = "0.0.1"
 description = "Host backend for EMG + hand-tracking gloves: streaming, decoding and virtual HID output"
 readme = "README.md"
