@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+# recorded data and trained models stay out of git
+sessions/
+models/*.onnx
+*.h5
