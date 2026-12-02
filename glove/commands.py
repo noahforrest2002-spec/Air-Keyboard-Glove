@@ -358,6 +358,48 @@ def view(args) -> int:
     return 0
 
 
+# ----- typetest --------------------------------------------------------------
+def typetest(args) -> int:
+    from glove.typetest import load_phrases, run_live, run_sim, sim_profiles, stamp
+
+    rng = np.random.default_rng(args.seed)
+    phrases = load_phrases(args.phrases) if args.phrases else load_phrases()
+    if args.shuffle:
+        rng.shuffle(phrases)
+    phrases = phrases[: args.n]
+    correct = args.correct if args.correct is not None else args.typing == "air"
+    if args.sim:
+        from glove.calib.protocol import Profile
+
+        profiles = [Profile.load(p) for p in args.profile] if args.profile else sim_profiles(args.typing)
+        res = run_sim(phrases, profiles, typing=args.typing, correct=correct, wpm_target=args.wpm,
+                      pose_noise=args.pose_noise, slip_p=args.slip)
+    else:
+        from glove.calib.protocol import Profile
+        from glove.hid import make_sink
+        from glove.run import Pipeline
+
+        if not args.profile:
+            raise SystemExit("a live typing test needs --profile (one per glove)")
+        sink = make_sink("null")
+        pipe = Pipeline([Profile.load(p) for p in args.profile], sink, start_mode="typing",
+                        typing=args.typing, correct=correct)
+        frames, _, close = open_source(args)
+        print("Type each phrase and finish it with enter. Ctrl-C stops early.")
+        try:
+            res = run_live(phrases, pipe, frames)
+        except KeyboardInterrupt:
+            res = None
+        finally:
+            close()
+        if res is None:
+            return 1
+    print(res.table())
+    out = res.save(Path(args.sessions_dir) / f"typetest-{stamp()}.json")
+    print(f"saved {out}")
+    return 0
+
+
 # ----- argparse wiring -------------------------------------------------------
 def register(sub) -> None:
     r = sub.add_parser("record", help="Record a session to HDF5")
@@ -422,6 +464,22 @@ def register(sub) -> None:
     v.add_argument("--duration", type=float, help="close after this many seconds")
     v.add_argument("--screenshot", help="save a PNG of the window (with --sim --fast: after --duration s of data)")
     v.set_defaults(func=view)
+
+    tt = sub.add_parser("typetest", help="Typing test: words per minute and error rates")
+    add_source_args(tt)
+    tt.add_argument("--profile", nargs="+", help="one per glove (with --sim: optional, calibrates sim gloves)")
+    tt.add_argument("--typing", choices=["chord", "air"], default="chord")
+    tt.add_argument("--correct", dest="correct", action="store_true", default=None)
+    tt.add_argument("--no-correct", dest="correct", action="store_false")
+    tt.add_argument("-n", type=int, default=10, help="number of phrases")
+    tt.add_argument("--phrases", help="phrase file, one per line (default: built-in set)")
+    tt.add_argument("--shuffle", action="store_true")
+    tt.add_argument("--seed", type=int, default=0)
+    tt.add_argument("--wpm", type=float, default=20.0, help="with --sim: the simulated typist's speed")
+    tt.add_argument("--pose-noise", type=float, default=0.05, help="with --sim --typing air: reach scatter")
+    tt.add_argument("--slip", type=float, default=0.0, help="with --sim: chance a press slips to another finger")
+    tt.add_argument("--sessions-dir", default="sessions")
+    tt.set_defaults(func=typetest)
 
     b = sub.add_parser("bench", help="Measure processing time and tap-to-key latency on the simulator")
     b.add_argument("--profile")

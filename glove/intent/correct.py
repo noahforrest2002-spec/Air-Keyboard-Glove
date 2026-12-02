@@ -143,13 +143,14 @@ def chord_keystroke(code: str, keymap: dict[str, str], eps: float = 0.05, t: flo
     return Keystroke(t, -1, -1, {k: v - top for k, v in ll.items()})
 
 
-DESTRUCTIVE = {"backspace", "enter"}
+# Keys that word correction can't repair: they delete, end the line, or split a word.
+DESTRUCTIVE = {"backspace", "enter", ",", ".", ";", "/"}
 
 
 def safe_best(ks: Keystroke, margin: float = 4.0) -> str:
-    """The keystroke's best key, except that on the air keyboard, backspace and enter (which
-    word correction can't undo) must beat the best letter by ``margin`` log units; otherwise
-    the letter wins. Chord keystrokes are taken as they are."""
+    """The keystroke's best key, except that on the air keyboard, backspace, enter and
+    punctuation (which word correction can't repair) must beat the best letter by ``margin``
+    log units; otherwise the letter wins. Chord keystrokes are taken as they are."""
     best = ks.best
     if best not in DESTRUCTIVE or ks.finger < 0:  # chords are deliberate and discrete: trust them
         return best
@@ -207,6 +208,10 @@ class TextComposer:
         else:  # anything else types as itself
             self._finish("")
             self.sink.tap(k)
+
+    def flush(self) -> None:
+        """Finish (and correct) the word in progress without typing a separator."""
+        self._finish("")
 
     def _finish(self, sep: str) -> None:
         if self.word and self.corrector is not None:
