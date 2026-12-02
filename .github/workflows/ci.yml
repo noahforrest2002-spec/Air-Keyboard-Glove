@@ -33,6 +33,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install platformio
-      - name: Build stage-1 firmware (4 and 8 channels)
+      - name: Build every firmware phase (stage 1 to stage 4 over BLE)
         working-directory: firmware
-        run: pio run -e stage1 -e stage1_8ch
+        run: pio run

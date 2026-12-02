@@ -95,8 +95,11 @@ def test_sim_sensor_blocks_survive_the_wire():
     with_blocks = [f for f in frames if f.bend is not None]
     assert len(with_blocks) == len(frames) // 2  # 100 Hz
     back = FrameReader().feed(b"".join(encode(f) for f in frames))
-    assert sum(f.finger_imu is not None for f in back) == len(with_blocks)
-    assert back[0].finger_imu.shape == (4, 6)
+    with_fingers = [f for f in back if f.finger_imu is not None]
+    assert len(with_fingers) == len(with_blocks) and with_fingers[0].finger_imu.shape == (4, 6)
+    assert not any(f.bend is not None and f.finger_imu is not None for f in back)
+    # every frame fits one BLE notification (MTU 247 -> 244 bytes of payload)
+    assert max(len(encode(f)) for f in frames) <= 244
 
 
 # ----- intent ------------------------------------------------------------------

@@ -4,7 +4,8 @@ EMG: 12-bit BisCute-like channels (mid-rail bias, noise, 50 Hz hum via the share
 ``glove.dsp.biscute`` model). An active finger adds a band-limited burst on the
 channels nearest it around the forearm ring.
 
-Other sensors (optional, sent in every other frame = 100 Hz, like the firmware):
+Other sensors (optional, each at 100 Hz like the firmware: orientation + pots on
+even frames, finger IMUs on odd frames):
 - ``quat``: BNO085-style hand orientation from a yaw/pitch that drifts or is scripted
 - ``bend``: 5 string-reel pots, thumb..pinky, following each finger's curl
 - ``finger``: 4 LSM6DS3-style accel+gyro (index..pinky) responding to curl
@@ -258,15 +259,17 @@ class SimGlove:
         mcu_us = int(self._t * 1_000_000 / self.fs * (1 + self.clock_drift)) + self.clock_offset_us
         emg = self._next_samples(SAMPLES_PER_FRAME)
         f = Frame(self.hand_id, self._seq & 0xFFFF, mcu_us & 0xFFFFFFFF, emg)
-        every = max(1, self.fs // SAMPLES_PER_FRAME // SENSOR_RATE_HZ)
-        if self.sensors - {"emg"} and self._seq % every == 0:
-            self._update_slow_sensors()
-            if "quat" in self.sensors:
-                q = np.array(quat_from_yaw_pitch(self.yaw, self.pitch)) + self.rng.normal(0, 2e-4, 4)
-                f.hand_quat = tuple(float(v) for v in q / np.linalg.norm(q))
-            if "bend" in self.sensors:
-                f.bend = self._bend()
-            if "finger" in self.sensors:
+        # Like the firmware: hand orientation + pots on even frames, finger IMUs on odd
+        # frames, so each updates at 100 Hz and no frame exceeds one BLE notification.
+        if self.sensors - {"emg"}:
+            if self._seq % 2 == 0:
+                self._update_slow_sensors()
+                if "quat" in self.sensors:
+                    q = np.array(quat_from_yaw_pitch(self.yaw, self.pitch)) + self.rng.normal(0, 2e-4, 4)
+                    f.hand_quat = tuple(float(v) for v in q / np.linalg.norm(q))
+                if "bend" in self.sensors:
+                    f.bend = self._bend()
+            elif "finger" in self.sensors:
                 f.finger_imu = self._finger_imu()
         self._seq += 1
         return f
