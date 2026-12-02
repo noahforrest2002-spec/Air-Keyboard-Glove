@@ -25,6 +25,8 @@ It streams over USB or Bluetooth LE.
 | `stage3_reels` | 3 | 5 string-reel pots (two ADS1115s) |
 | `stage4_full` | 4 | 4 finger IMUs, over USB |
 | `stage4_full_ble` | 4 | Same, over Bluetooth on battery, advertising as `AirGlove-R` (or `-L` with `HAND_ID=0`) |
+| `stage1_usb_hid` | 1 + keyboard | Phase 1 EMG over USB, and the glove is also a Bluetooth keyboard/mouse |
+| `stage5_ble_hid` | 5 | All sensors over Bluetooth, and the glove is also a Bluetooth keyboard/mouse |
 
 ```bash
 pio run -e stage1 -t upload
@@ -49,6 +51,16 @@ All pin and address choices live in `src/config.h`.
 | LSM6DS3 × 4 | TCA9548A channel 0–3, address 0x6A | ±4 g, ±2000 dps, 104 Hz |
 
 Electrodes: space the pairs evenly around the thickest part of the forearm, about a third of the way from elbow to wrist.
+
+## Bluetooth keyboard and mouse (`HID_OUTPUT` builds)
+
+The glove appears as a Bluetooth keyboard + mouse named `AirGlove-L`/`-R`. Pair it from the target device's Bluetooth settings; it uses "Just Works" bonding, so there's no PIN.
+
+The computer still does the decoding (`glove run --hid glove`) and sends each key or mouse change to the glove over USB or BLE (see "Commands to the glove" in `../docs/protocol.md`). The glove then sends the HID report.
+
+For safety, it releases everything when a connection drops, or if commands stop for 1 s while a key or button is held.
+
+It uses Arduino-ESP32 4.0's built-in `BLEHIDDevice` on the same BLE server as the sensor stream, so no extra library is needed. It **compiles in CI but hasn't been tested on a board**: pairing behaviour differs between operating systems, so expect some trial and error.
 
 ## What gets sent
 

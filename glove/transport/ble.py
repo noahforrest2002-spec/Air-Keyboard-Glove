@@ -17,6 +17,7 @@ from glove.protocol.packet import Frame, PacketError, decode
 
 SERVICE_UUID = "6e400001-a1e5-4c2e-9d3f-0a1c0de9f00d"
 FRAME_CHAR_UUID = "6e400002-a1e5-4c2e-9d3f-0a1c0de9f00d"
+HID_CMD_CHAR_UUID = "6e400003-a1e5-4c2e-9d3f-0a1c0de9f00d"  # keyboard/mouse commands to the glove
 NAME_PREFIX = "AirGlove"
 
 
@@ -34,6 +35,8 @@ class BleGlove:
         self._thread: threading.Thread | None = None
         self.connected: list[str] = []
         self.error: BaseException | None = None
+        self._loop = None
+        self._clients: list = []
 
     def on_notify(self, _sender, data: bytearray) -> None:
         try:
@@ -61,7 +64,8 @@ class BleGlove:
             from bleak import BleakClient
 
             self._client_factory = BleakClient
-        clients = []
+        clients = self._clients
+        self._loop = asyncio.get_running_loop()
         try:
             for dev in await self._discover():
                 c = self._client_factory(dev)
@@ -98,6 +102,16 @@ class BleGlove:
                 yield self.q.get(timeout=0.5)
             except queue.Empty:
                 continue
+
+    def write(self, data: bytes, timeout_s: float = 1.0) -> None:
+        """Send a command to the glove: the right glove if two are connected, else the first."""
+        if self._loop is None or not self._clients:
+            raise RuntimeError("BLE: no glove connected yet")
+        idx = self.connected.index("AirGlove-R") if "AirGlove-R" in self.connected else 0
+        client = self._clients[idx]
+        fut = asyncio.run_coroutine_threadsafe(
+            client.write_gatt_char(HID_CMD_CHAR_UUID, bytes(data), response=False), self._loop)
+        fut.result(timeout=timeout_s)
 
     def close(self) -> None:
         self._stop.set()

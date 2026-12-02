@@ -13,7 +13,7 @@ models/*.onnx
 firmware/.pio/
 
 # Datasets, training runs and trained models
-data/
+/data/
 runs/
 models/pretrained/
 *.onnx

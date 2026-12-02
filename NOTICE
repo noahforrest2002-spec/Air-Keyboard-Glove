@@ -1,0 +1,7 @@
+Air-Keyboard-Glove includes third-party data:
+
+- glove/intent/data/words.tsv.gz: English word frequencies exported from the wordfreq
+  package by Robyn Speer and contributors (https://github.com/rspeer/wordfreq).
+  wordfreq's data is licensed under the Creative Commons Attribution-ShareAlike 4.0
+  license (CC BY-SA 4.0): https://creativecommons.org/licenses/by-sa/4.0/
+  The word list here is a derivative (filtered to a-z words) under the same license.

@@ -28,6 +28,10 @@
 #ifndef TRANSPORT_BLE
 #define TRANSPORT_BLE 0  // 0 = USB (through the isolator), 1 = Bluetooth LE
 #endif
+#ifndef HID_OUTPUT
+#define HID_OUTPUT 0  // 1 = also act as a Bluetooth keyboard + mouse, driven by host commands
+#endif
+#define HID_WATCHDOG_MS 1000  // release everything if no command arrives for this long while held
 
 // EMG on ADC1 only (GPIO1-10); ADC2 conflicts with the radio.
 static const uint8_t EMG_FIRST_PIN = 1;  // GPIO1..GPIO(N_CH)
@@ -49,6 +53,7 @@ static const uint32_t SLOW_SENSOR_HZ = 100;
 // Must match glove/transport/ble.py
 #define BLE_SERVICE_UUID "6e400001-a1e5-4c2e-9d3f-0a1c0de9f00d"
 #define BLE_FRAME_CHAR_UUID "6e400002-a1e5-4c2e-9d3f-0a1c0de9f00d"
+#define BLE_HID_CMD_CHAR_UUID "6e400003-a1e5-4c2e-9d3f-0a1c0de9f00d"
 #if HAND_ID == 0
 #define BLE_NAME "AirGlove-L"
 #else

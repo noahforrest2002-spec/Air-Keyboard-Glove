@@ -3,10 +3,13 @@
 paused (start) --pause chord--> cursor --mode chord--> typing --mode chord--> cursor ...
 Any mode --pause chord / hotkey--> paused, which releases every key and button first.
 In cursor mode: index = left button, middle = right button, thumb held = clutch.
-In typing mode: chords are looked up in the keymap and typed.
+In typing mode: each chord goes to ``on_type`` (set by the pipeline), which turns it
+into a keystroke (chord keymap or air keyboard) and types it, with word correction.
 """
 
 from __future__ import annotations
+
+from collections.abc import Callable
 
 from glove.hid.base import HidSink
 from glove.intent.chord import Chord
@@ -17,8 +20,10 @@ CLUTCH_FINGER = 0
 
 
 class ModeMachine:
-    def __init__(self, sink: HidSink, start: str = "paused") -> None:
+    def __init__(self, sink: HidSink, start: str = "paused",
+                 on_type: Callable[[Chord], None] | None = None) -> None:
         self.sink = sink
+        self.on_type = on_type
         self.mode = start
         self.resume_to = "cursor"
         self.clutch = False
@@ -47,8 +52,11 @@ class ModeMachine:
             self.mode = "typing" if self.mode == "cursor" else "cursor"
             self.log.append((c.t, f"mode {self.mode}"))
             return
-        if self.mode == "typing" and c.key and c.key != "rest":
-            self.sink.tap(c.key)
+        if self.mode == "typing" and c.key != "rest":
+            if self.on_type is not None:
+                self.on_type(c)
+            elif c.key:
+                self.sink.tap(c.key)
 
     def on_finger(self, ev: FingerEvent) -> None:
         if self.mode != "cursor":
