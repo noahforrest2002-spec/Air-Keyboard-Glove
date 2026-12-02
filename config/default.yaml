@@ -33,26 +33,27 @@ finger_imu:             # phase 4
   rate_hz: 100
 
 windows:
-  length_ms: 200
+  length_ms: 100
   hop_ms: 10
 
 features: [rms, wl, zc, ssc, mav]
 
 decoder:
-  kind: lda             # lda | rf | tcn
+  kind: nnls            # nnls (default, handles unseen chords) | lda | rf | tcn
   classes: [rest, thumb, index, middle, ring, pinky, pinch]
   model_path: models/current.onnx
 
 intent:
   prob_threshold: 0.7
-  vote_n: 3
-  vote_m: 5
+  vote_n: 2            # raise to 3 of 5 if the real glove gives false taps
+  vote_m: 3
   refractory_ms: 80
   chord_window_ms: 60
   keymap: glove/intent/keymap.yaml
 
 cursor:
-  gain: 1.5
+  gain: 800            # pixels per radian of hand rotation, before acceleration
+  accel: 0.5
   one_euro: {min_cutoff: 1.0, beta: 0.01, d_cutoff: 1.0}
 
 hid:
