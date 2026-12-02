@@ -1,10 +1,36 @@
-# Default runtime configuration. Values come from the design plan.
+# Default runtime configuration for the £289 build (ESP32-S3 + BisCute EMG).
+
+transport:
+  kind: serial          # serial (phase 1, through the USB isolator) | ble (phase 2+) | sim
+  port: auto            # auto finds the ESP32-S3's native USB port
+  baud: 921600
+
 emg:
+  board: biscute        # Muscle BioAmp BisCute, one board per channel
+  adc_bits: 12          # ESP32-S3 ADC1
+  channels: 8           # phase 1 uses 4
   sample_rate_hz: 2000
-  channels: 8
+  bias_counts: 2048     # BisCute output sits around mid-rail
+  saturation_margin: 16
   bandpass_hz: [20, 450]
-  notch_hz: 60          # set to 50 in mains-50Hz regions
+  notch_hz: 50          # UK mains
   filter_order: 4
+
+hand_imu:
+  sensor: bno085        # on-chip fused quaternion
+  rate_hz: 100
+
+bend:                   # string-reel pots, thumb..pinky (phase 3)
+  source: esp32_adc     # esp32_adc | ads1115 (if ADC pins or timing run short)
+  rate_hz: 100
+  open_counts: [null, null, null, null, null]   # filled by calibration (open hand)
+  fist_counts: [null, null, null, null, null]   # filled by calibration (fist)
+
+finger_imu:             # phase 4
+  sensor: lsm6ds3
+  count: 4
+  mux: tca9548a
+  rate_hz: 100
 
 windows:
   length_ms: 200
@@ -30,6 +56,6 @@ cursor:
   one_euro: {min_cutoff: 1.0, beta: 0.01, d_cutoff: 1.0}
 
 hid:
-  backend: uinput       # uinput | pynput | null
+  backend: uinput       # uinput | pynput | null; phase 5 can move this onto the ESP32 as BLE HID
 
 latency_budget_ms: 50

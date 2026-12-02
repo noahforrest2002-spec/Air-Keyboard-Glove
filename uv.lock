@@ -40,22 +40,27 @@ label = [
     { name = "mediapipe" },
     { name = "opencv-python" },
 ]
+lsl = [
+    { name = "pylsl" },
+]
 neural = [
     { name = "onnx" },
     { name = "onnxruntime" },
     { name = "torch" },
 ]
 stage1 = [
-    { name = "brainflow" },
     { name = "h5py" },
-    { name = "pylsl" },
+    { name = "pyserial" },
+    { name = "scikit-learn" },
+]
+viewer = [
     { name = "pyqt6" },
     { name = "pyqtgraph" },
-    { name = "scikit-learn" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "pyserial" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -63,7 +68,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "bleak", marker = "extra == 'ble'", specifier = ">=0.22" },
-    { name = "brainflow", marker = "extra == 'stage1'", specifier = ">=5.12" },
     { name = "evdev", marker = "sys_platform == 'linux' and extra == 'hid-linux'", specifier = ">=1.7" },
     { name = "h5py", marker = "extra == 'stage1'", specifier = ">=3.10" },
     { name = "mediapipe", marker = "extra == 'label'", specifier = ">=0.10" },
@@ -71,19 +75,21 @@ requires-dist = [
     { name = "onnx", marker = "extra == 'neural'", specifier = ">=1.16" },
     { name = "onnxruntime", marker = "extra == 'neural'", specifier = ">=1.17" },
     { name = "opencv-python", marker = "extra == 'label'", specifier = ">=4.9" },
-    { name = "pylsl", marker = "extra == 'stage1'", specifier = ">=1.16" },
+    { name = "pylsl", marker = "extra == 'lsl'", specifier = ">=1.16" },
     { name = "pynput", marker = "extra == 'hid-desktop'", specifier = ">=1.7" },
-    { name = "pyqt6", marker = "extra == 'stage1'", specifier = ">=6.6" },
-    { name = "pyqtgraph", marker = "extra == 'stage1'", specifier = ">=0.13" },
+    { name = "pyqt6", marker = "extra == 'viewer'", specifier = ">=6.6" },
+    { name = "pyqtgraph", marker = "extra == 'viewer'", specifier = ">=0.13" },
+    { name = "pyserial", marker = "extra == 'stage1'", specifier = ">=3.5" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "scikit-learn", marker = "extra == 'stage1'", specifier = ">=1.4" },
     { name = "scipy", specifier = ">=1.12" },
     { name = "torch", marker = "extra == 'neural'", specifier = ">=2.2" },
 ]
-provides-extras = ["stage1", "ble", "hid-linux", "hid-desktop", "label", "neural"]
+provides-extras = ["stage1", "viewer", "lsl", "ble", "hid-linux", "hid-desktop", "label", "neural"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "pyserial", specifier = ">=3.5" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "ruff", specifier = ">=0.5" },
 ]
@@ -110,18 +116,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/20/88/b06eabb07b6fea66af0adf3000e1e1edf48e0fd39b731b8de27a093f4f04/bleak-3.1.0.tar.gz", hash = "sha256:e37fd30c4691c908d31c8b92ca55b92a22ab924a77c35579822c859042992145", size = 152966, upload-time = "2026-11-07T23:19:25.185Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/4d/f4/25642dbebe4d7aff3b36f95eae40c46a31f40b0f30f8c87b057456534ae3/bleak-3.1.0-py3-none-any.whl", hash = "sha256:3cb08e03039f6e477c276252540416b287d4e3de63a86732780ff93a2f6e73ef", size = 176301, upload-time = "2026-11-07T23:19:23.953Z" },
-]
-
-[[package]]
-name = "brainflow"
-version = "5.24.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy" },
-    { name = "setuptools" },
-]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/98/2b/d809771c446cdd45ef0b8d328643b796a59192b7a36ab3ab60086f599226/brainflow-5.24.0-py3-none-any.whl", hash = "sha256:7f71aa196491aa44fdd19aae9c0e912eb79a3f59f88a1381084d3356a2d14a71", size = 31137969, upload-time = "2026-11-08T10:37:21.115Z" },
 ]
 
 [[package]]
@@ -1682,6 +1676,15 @@ dependencies = [
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/32/36/4c242f81fdcbfa4fb62a5645f6af79191f4097a0577bd5460c24f19cc4ef/pyqtgraph-0.14.0-py3-none-any.whl", hash = "sha256:7abb7c3e17362add64f8711b474dffac5e7b0e9245abdf992e9a44119b7aa4f5", size = 1924755, upload-time = "2025-11-16T19:43:22.251Z" },
+]
+
+[[package]]
+name = "pyserial"
+version = "3.5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/1e/7d/ae3f0a63f41e4d2f6cb66a5b57197850f919f59e558159a4dd3a818f5082/pyserial-3.5.tar.gz", hash = "sha256:3c77e014170dfffbd816e6ffc205e9842efb10be9f58ec16d3e8675b4925cddb", size = 159125, upload-time = "2020-11-23T03:59:15.045Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/07/bc/587a445451b253b285629263eb51c2d8e9bcea4fc97826266d186f96f558/pyserial-3.5-py2.py3-none-any.whl", hash = "sha256:c4451db6ba391ca6ca299fb3ec7bae67a5c55dde170964c7a14ceefec02f2cf0", size = 90585, upload-time = "2020-11-23T03:59:13.41Z" },
 ]
 
 [[package]]
