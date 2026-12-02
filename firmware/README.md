@@ -59,7 +59,11 @@ Electrodes: space the pairs evenly around the thickest part of the forearm, abou
 ## On the host
 
 ```bash
-uv run glove stream --port /dev/ttyACM0   # USB
+uv run glove view --port /dev/ttyACM0     # live traces and channel health while you place electrodes
+```
+
+```bash
+uv run glove stream --port /dev/ttyACM0   # USB, text summary once a second
 ```
 
 ```bash
