@@ -42,12 +42,14 @@ def open_source(args, sensors=SIM_SENSORS, sim_random_taps: float = 0.0):
         from glove.transport.ble import BleGlove
 
         b = BleGlove(args.ble or None).start()
+        args.glove_writer = b.write
         return b.frames(), None, b.close
     from glove.transport.serial import SerialGlove
 
     s = SerialGlove(args.port, args.baud)
     print(f"Reading {s.port}")
     args.serial_reader = s.reader  # lets the viewer show corrupted-frame counts
+    args.glove_writer = s.write  # for --hid glove
     return s.frames(), None, s.close
 
 
@@ -181,9 +183,7 @@ def run(args) -> int:
     from glove.run import Pipeline, script_for_text
 
     profs = [Profile.load(p) for p in args.profile]
-    sink = make_sink(args.hid)
     correct = args.correct if args.correct is not None else args.typing == "air"
-    pipe = Pipeline(profs, sink, start_mode=args.start_mode, typing=args.typing, correct=correct)
     if args.sim and args.typing == "air":
         from glove.intent.airkeys import script_for_air_text
         from glove.transport.sim import SimGlove, SimPair
@@ -207,6 +207,8 @@ def run(args) -> int:
             sim.script(script_for_text(args.type_text, unpause=args.start_mode == "paused"))
             if args.duration is None:
                 args.duration = len(args.type_text) * 0.45 + 3.0
+    sink = make_sink(args.hid, getattr(args, "glove_writer", None))
+    pipe = Pipeline(profs, sink, start_mode=args.start_mode, typing=args.typing, correct=correct)
     listener = _pause_hotkey(args.pause_key, pipe) if args.pause_key else None
     print(f"Output: {args.hid}. Mode: {pipe.modes.mode}. "
           "All-five-finger chord pauses/resumes; thumb+pinky switches cursor/typing.")
@@ -580,8 +582,8 @@ def register(sub) -> None:
                    help="correct near-miss words (default: on for air typing, off for chords)")
     u.add_argument("--no-correct", dest="correct", action="store_false")
     u.add_argument("--pose-noise", type=float, default=0.05, help="with --sim --typing air: how sloppy the reaches are")
-    u.add_argument("--hid", choices=["null", "uinput", "pynput"], default="null",
-                   help="where output goes (null = print only)")
+    u.add_argument("--hid", choices=["null", "uinput", "pynput", "glove"], default="null",
+                   help="where output goes: null = print only; glove = the glove types as a Bluetooth keyboard")
     u.add_argument("--start-mode", choices=["paused", "cursor", "typing"], default="paused")
     u.add_argument("--duration", type=float)
     u.add_argument("--type-text", help="with --sim: the simulated user types this")

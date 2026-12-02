@@ -8,7 +8,9 @@
 #include <Arduino.h>
 
 #include "config.h"
+#include "ble_core.h"
 #include "frame.h"
+#include "hid.h"
 #include "sensors.h"
 #include "transport.h"
 
@@ -29,6 +31,10 @@ static uint32_t sent_version[2] = {0, 0};  // [0] orientation + pots, [1] finger
 
 void setup() {
   transport_begin();
+  hid_begin();
+#if TRANSPORT_BLE || HID_OUTPUT
+  ble_start();  // after every BLE service exists
+#endif
   sensors_begin();
   for (int i = 0; i < N_CH; i++) emg_pins[i] = (uint8_t)(EMG_FIRST_PIN + i);
   analogContinuousSetWidth(12);
@@ -39,6 +45,8 @@ void setup() {
 }
 
 void loop() {
+  transport_poll();
+  hid_poll();
   if (!adc_ready) return;
   adc_ready = false;
 

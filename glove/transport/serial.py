@@ -36,6 +36,10 @@ class SerialGlove:
             data = self._ser.read(max(1, self._ser.in_waiting))
             yield from self.reader.feed(data)
 
+    def write(self, data: bytes) -> None:
+        """Send bytes to the glove (keyboard/mouse commands, see glove/protocol/hid_cmd.py)."""
+        self._ser.write(data)
+
     def close(self) -> None:
         self._ser.close()
 

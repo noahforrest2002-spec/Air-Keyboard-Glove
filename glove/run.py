@@ -126,6 +126,8 @@ class Pipeline:
             h.cursor.clutch = self.modes.clutch
             dx, dy = h.cursor.update(up.t0, up.quat)
             self.modes.on_motion(dx, dy)
+        if hasattr(self.sink, "tick"):
+            self.sink.tick()
         self.timings.add("intent+output", time.perf_counter() - t2)
         self.timings.add("total", time.perf_counter() - t_in)
 
