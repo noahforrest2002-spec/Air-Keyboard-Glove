@@ -5,6 +5,7 @@ Input gloves that replace the keyboard and mouse. A forearm sEMG band reads inte
 - Architecture, latency budget and milestones: [docs/backend-plan.md](docs/backend-plan.md)
 - Wire protocol: [docs/protocol.md](docs/protocol.md)
 - Firmware and wiring: [firmware/README.md](firmware/README.md)
+- Pretraining on public sEMG datasets: [docs/pretraining.md](docs/pretraining.md)
 
 ## Hardware: the £289 build
 
@@ -41,6 +42,14 @@ uv run glove stream --sim                  # synthetic glove, no hardware needed
 uv run glove stream --port /dev/ttyACM0    # real glove, flashed with firmware/ (through the isolator)
 ```
 
+Pretraining the decoder on emg2pose, emg2qwerty, Meta's neuromotor data and Ninapro (GPU recommended):
+
+```bash
+uv sync --extra neural --extra stage1
+uv run glove data download neuromotor --mini --root data
+uv run glove pretrain --config config/pretrain.yaml --data-root data
+```
+
 `glove stream` prints the frame rate, dropped frames, CRC errors and a health flag for each channel once a second. The flags are `saturated`, `flat` (lead off) and `hum` (poor contact).
 
 ## Code layout
@@ -50,8 +59,10 @@ uv run glove stream --port /dev/ttyACM0    # real glove, flashed with firmware/ 
 | `firmware/` | ESP32-S3 firmware (PlatformIO); `lib/frame` is the shared C frame encoder |
 | `glove/protocol` | Protocol v2 encode/decode and stream parser |
 | `glove/transport` | USB serial, simulator; BLE later |
-| `glove/dsp` | Signal-quality checks; filters and features next |
-| `glove/bus`, `record`, `label`, `models`, `intent`, `hid`, `calib`, `ui` | Planned; see the backend plan |
+| `glove/dsp` | Live filter, BisCute noise model, signal-quality checks |
+| `glove/models` | Causal TCN encoder, task heads, streaming runtime, ONNX export, per-user fine-tuning |
+| `glove/pretrain` | Dataset loaders, glove-style transform, multi-task pretraining, linear probe, downloads |
+| `glove/bus`, `record`, `label`, `intent`, `hid`, `calib`, `ui` | Planned; see the backend plan |
 
 ## Safety
 

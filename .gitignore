@@ -11,3 +11,9 @@ models/*.onnx
 
 # PlatformIO build output
 firmware/.pio/
+
+# Datasets, training runs and trained models
+data/
+runs/
+models/pretrained/
+*.onnx

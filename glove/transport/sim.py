@@ -12,7 +12,8 @@ from collections.abc import Iterator
 import numpy as np
 from scipy import signal
 
-from glove.protocol.packet import ADC_MAX, Frame
+from glove.dsp.biscute import BiscuteParams, to_biscute_counts
+from glove.protocol.packet import Frame
 
 SAMPLES_PER_FRAME = 10
 
@@ -33,11 +34,7 @@ class SimGlove:
         self.n_channels = n_channels
         self.fs = sample_rate_hz
         self.hand_id = hand_id
-        self.bias = bias
-        self.noise = noise_counts
-        self.hum = hum_counts
         self.tap_rate = tap_rate_hz
-        self.burst = burst_counts
         self.rng = np.random.default_rng(seed)
         self._t = 0  # samples generated so far
         self._seq = 0
@@ -46,12 +43,12 @@ class SimGlove:
         self._burst_left = 0
         self._burst_gain = np.zeros(n_channels)
         self.taps: list[tuple[int, int]] = []  # (sample index, finger) for tests
+        self.params = BiscuteParams(
+            gain=np.full(n_channels, burst_counts), noise_counts=noise_counts,
+            hum_counts=hum_counts, bias=bias,
+        )
 
     def _next_samples(self, n: int) -> np.ndarray:
-        t = (self._t + np.arange(n)) / self.fs
-        x = self.rng.normal(0, self.noise, (n, self.n_channels))
-        x += self.hum * np.sin(2 * np.pi * 50 * t)[:, None]
-
         drive = self.rng.normal(0, 1, (n, self.n_channels))
         env = np.zeros(n)
         for i in range(n):
@@ -67,10 +64,10 @@ class SimGlove:
                 env[i] = 1.0
                 self._burst_left -= 1
         burst, self._zi = signal.sosfilt(self._sos, drive, axis=0, zi=self._zi)
-        x += self.burst * env[:, None] * self._burst_gain[None, :] * burst
-
+        unit = env[:, None] * self._burst_gain[None, :] * burst  # unit-scale sEMG
+        counts = to_biscute_counts(unit, self.params, self.rng, fs=self.fs, t0=self._t / self.fs)
         self._t += n
-        return np.clip(np.rint(x + self.bias), 0, ADC_MAX).astype(np.uint16)
+        return counts
 
     def frame(self) -> Frame:
         ts_us = int(self._t * 1_000_000 / self.fs)

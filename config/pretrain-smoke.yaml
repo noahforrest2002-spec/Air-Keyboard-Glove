@@ -1,0 +1,20 @@
+# Small CPU run on the sample downloads, to check the pipeline end to end.
+# The samples ship with no usable official training users, so users are held out explicitly.
+sources:
+  emg2pose:            {root: data/emg2pose/partial, weight: 1.0, val_users: [29ddab35d7, d387095792]}
+  emg2qwerty:          {root: data/emg2qwerty,       weight: 0.5, val_users: []}
+  neuromotor_gestures: {root: data/neuromotor,       weight: 1.0, val_users: ["002"]}
+
+out_dir: runs/smoke
+steps: 600
+batch_size: 16
+window_s: 4.0
+warmup_s: 0.25
+lr: 0.001
+warmup_steps: 50
+eval_every: 100
+eval_batches: 4
+ckpt_every: 100
+num_workers: 3
+device: cpu
+amp: false
