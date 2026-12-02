@@ -18,7 +18,11 @@ lsl = ["pylsl>=1.16"]
 ble = ["bleak>=0.22"]
 hid-linux = ["evdev>=1.7; sys_platform == 'linux'"]
 hid-desktop = ["pynput>=1.7"]
-label = ["mediapipe>=0.10", "opencv-python>=4.9"]
+label = [
+    "mediapipe>=0.10",
+    "opencv-python>=4.9",
+    "opencv-python-headless>=4.9",
+]
 neural = [
     "torch>=2.2",
     "onnx>=1.16",
@@ -32,7 +36,12 @@ neural = [
 glove = "glove.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8.0", "ruff>=0.5", "pyserial>=3.5"]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.5",
+    "pyserial>=3.5",
+    "wordfreq>=3.1",
+]
 
 [build-system]
 requires = ["hatchling"]

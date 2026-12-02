@@ -33,7 +33,8 @@ def open_source(args, sensors=SIM_SENSORS, sim_random_taps: float = 0.0):
     if args.sim:
         from glove.transport.sim import SimGlove
 
-        g = SimGlove(n_channels=args.channels, sensors=sensors, seed=args.sim_seed,
+        hand = sim_hand(args)
+        g = SimGlove(n_channels=args.channels, sensors=sensors, seed=args.sim_seed + 100 * hand, hand_id=hand,
                      tap_rate_hz=sim_random_taps, drift_rad_per_s=0.2 if sim_random_taps else 0.02)
         g.scripted = not sim_random_taps
         return g.frames(realtime=not args.fast), g, lambda: None
@@ -48,6 +49,11 @@ def open_source(args, sensors=SIM_SENSORS, sim_random_taps: float = 0.0):
     print(f"Reading {s.port}")
     args.serial_reader = s.reader  # lets the viewer show corrupted-frame counts
     return s.frames(), None, s.close
+
+
+def sim_hand(args) -> int:
+    """0 = left, 1 = right (default). Each simulated hand is a different simulated arm."""
+    return 0 if getattr(args, "hand", "R") == "L" else 1
 
 
 def _clock(args):
@@ -144,15 +150,21 @@ def calibrate(args) -> int:
                       fs=2000.0, kind="calibration")
     prompter = QuietPrompter() if args.quiet else Prompter()
     print("Calibration: follow the prompts. It takes about 2 minutes.")
+    steps = default_steps(args.reps, chords=not args.no_chords,
+                          air_hand=sim_hand(args) if args.air else None, air_reps=args.air_reps)
     try:
-        run_protocol(frames, w, default_steps(args.reps, chords=not args.no_chords), prompter, glove=sim)
+        run_protocol(frames, w, steps, prompter, glove=sim)
     finally:
         close()
     w.close()
     prof = build_profile(session_path, args.user, model_kind=args.model)
-    out = prof.save(Path(args.profiles_dir) / args.user / "profile.joblib")
+    name = "profile.joblib" if args.hand is None else f"{'left' if args.hand == 'L' else 'right'}.joblib"
+    out = prof.save(Path(args.profiles_dir) / args.user / name)
     acc = "n/a" if prof.heldout_accuracy is None else f"{prof.heldout_accuracy:.0%}"
     print(f"session: {session_path}\nprofile: {out}\nheld-out tap accuracy: {acc}")
+    if args.air:
+        air = "n/a (needs string-reel data)" if prof.air_accuracy is None else f"{prof.air_accuracy:.0%}"
+        print(f"held-out air-key accuracy: {air}")
     bad = [i + 1 for i, f in enumerate(prof.channel_quality) if f]
     if bad:
         print(f"check electrodes on channels {bad}: {[prof.channel_quality[i - 1] for i in bad]}")
@@ -168,14 +180,33 @@ def run(args) -> int:
     from glove.hid import NullSink, make_sink
     from glove.run import Pipeline, script_for_text
 
-    prof = Profile.load(args.profile)
+    profs = [Profile.load(p) for p in args.profile]
     sink = make_sink(args.hid)
-    pipe = Pipeline(prof, sink, start_mode=args.start_mode)
-    frames, sim, close = open_source(args)
-    if sim is not None and args.type_text:
-        sim.script(script_for_text(args.type_text, unpause=args.start_mode == "paused"))
-        if args.duration is None:
-            args.duration = len(args.type_text) * 0.45 + 3.0
+    correct = args.correct if args.correct is not None else args.typing == "air"
+    pipe = Pipeline(profs, sink, start_mode=args.start_mode, typing=args.typing, correct=correct)
+    if args.sim and args.typing == "air":
+        from glove.intent.airkeys import script_for_air_text
+        from glove.transport.sim import SimGlove, SimPair
+
+        mk = lambda h: SimGlove(n_channels=args.channels, sensors=SIM_SENSORS, hand_id=h,
+                                seed=args.sim_seed + 100 * h, tap_rate_hz=0)
+        pair = SimPair(mk(0), mk(1))
+        pair.left.scripted = pair.right.scripted = True
+        sim = pair.right
+        frames, close = pair.frames(realtime=not args.fast), (lambda: None)
+        if args.type_text:
+            acts = script_for_air_text(args.type_text, start=3.0, pose_noise=args.pose_noise, seed=args.sim_seed)
+            pre = script_for_text("", unpause=True) if args.start_mode == "paused" else []
+            pair.right.script(pre + acts[1])
+            pair.left.script(acts[0])
+            if args.duration is None:
+                args.duration = max(a.t for a in acts[0] + acts[1]) + 1.5
+    else:
+        frames, sim, close = open_source(args)
+        if sim is not None and args.type_text:
+            sim.script(script_for_text(args.type_text, unpause=args.start_mode == "paused"))
+            if args.duration is None:
+                args.duration = len(args.type_text) * 0.45 + 3.0
     listener = _pause_hotkey(args.pause_key, pipe) if args.pause_key else None
     print(f"Output: {args.hid}. Mode: {pipe.modes.mode}. "
           "All-five-finger chord pauses/resumes; thumb+pinky switches cursor/typing.")
@@ -354,11 +385,19 @@ def register(sub) -> None:
     c.add_argument("--profiles-dir", default="profiles")
     c.add_argument("--sessions-dir", default="sessions")
     c.add_argument("--quiet", action="store_true", help="don't print prompts (for --sim)")
+    c.add_argument("--air", action="store_true", help="add the air-keyboard step (needs pots + finger IMUs)")
+    c.add_argument("--air-reps", type=int, default=5, help="passes over this hand's keys")
+    c.add_argument("--hand", choices=["L", "R"], help="which glove; saves left.joblib / right.joblib")
     c.set_defaults(func=calibrate)
 
     u = sub.add_parser("run", help="Live decoding to keyboard and mouse")
     add_source_args(u)
-    u.add_argument("--profile", required=True)
+    u.add_argument("--profile", required=True, nargs="+", help="one profile per glove (left and right for air typing)")
+    u.add_argument("--typing", choices=["chord", "air"], default="chord")
+    u.add_argument("--correct", dest="correct", action="store_true", default=None,
+                   help="correct near-miss words (default: on for air typing, off for chords)")
+    u.add_argument("--no-correct", dest="correct", action="store_false")
+    u.add_argument("--pose-noise", type=float, default=0.05, help="with --sim --typing air: how sloppy the reaches are")
     u.add_argument("--hid", choices=["null", "uinput", "pynput"], default="null",
                    help="where output goes (null = print only)")
     u.add_argument("--start-mode", choices=["paused", "cursor", "typing"], default="paused")

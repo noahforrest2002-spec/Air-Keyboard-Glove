@@ -47,10 +47,15 @@ class Action:
     dur: float = TAP_S
     dyaw: float = 0.0  # radians
     dpitch: float = 0.0
+    curl: float | None = None  # press: how far the finger curls (0 open .. 1 fist); None = 0.9
+    spread: float = 0.0  # press: sideways finger angle in radians (air-keyboard column)
+    lead: float = 0.1  # press: the finger moves into position this long before the press
+    label: str | None = None  # what the press means (e.g. the key), for scoring
 
-    @property
-    def label(self) -> str:
-        return "+".join(FINGERS[f] for f in self.fingers)
+    def __post_init__(self) -> None:
+        if self.label is None and self.kind == "press":
+            self.label = "+".join(FINGERS[f] for f in self.fingers)
+
 
 
 def tap(t: float, finger: int) -> Action:
@@ -81,6 +86,7 @@ def quat_from_yaw_pitch(yaw: float, pitch: float) -> tuple[float, float, float, 
 class _Active:
     fingers: tuple[int, ...]
     end: int  # sample index
+    curl: float = 0.9
 
 
 @dataclass
@@ -107,7 +113,10 @@ class SimGlove:
         clock_drift_ppm: float = 0.0,
         clock_offset_us: int = 0,
         drift_rad_per_s: float = 0.02,
+        slip_p: float = 0.0,
     ) -> None:
+        """``slip_p``: chance that a multi-finger press drops a finger or a single press
+        drags a neighbour along, to make chord typing imperfect for tests."""
         self.n_channels = n_channels
         self.fs = sample_rate_hz
         self.hand_id = hand_id
@@ -117,6 +126,7 @@ class SimGlove:
         self.clock_drift = clock_drift_ppm * 1e-6
         self.clock_offset_us = clock_offset_us
         self.drift = drift_rad_per_s
+        self.slip_p = slip_p
         self._t = 0  # samples generated so far
         self._seq = 0
         self._sos = signal.butter(4, [30, 300], btype="bandpass", fs=sample_rate_hz, output="sos")
@@ -142,6 +152,7 @@ class SimGlove:
         self.yaw = 0.0
         self.pitch = 0.0
         self.curl = np.full(5, 0.15)
+        self.spread = np.zeros(5)
         self._prev_curl = self.curl.copy()
         self._sensor_dt = 1 / SENSOR_RATE_HZ
         self.bend_open = self.rng.uniform(700, 1200, 5)
@@ -180,18 +191,42 @@ class SimGlove:
         self._pending.sort(key=lambda x: x.t)
         return a
 
+    def follow_action(self, action: Action, reaction: tuple[float, float] = (0.2, 0.4)) -> Action:
+        """React to a prompt by performing ``action`` (its time is replaced) after a reaction time."""
+        import dataclasses
+
+        self.scripted = True
+        a = dataclasses.replace(action, t=self.now + float(self.rng.uniform(*reaction)))
+        self._pending.append(a)
+        self._pending.sort(key=lambda x: x.t)
+        return a
+
     def _start_due_actions(self, i: int) -> None:
         sample = self._t + i
         while self._pending and self._pending[0].t * self.fs <= sample:
             a = self._pending.pop(0)
+            actual = a.fingers
             if a.kind == "press":
-                self._active.append(_Active(a.fingers, sample + int(a.dur * self.fs)))
+                actual = self._slip(a.fingers)
+                self._active.append(_Active(actual, sample + int(a.dur * self.fs),
+                                            0.9 if a.curl is None else a.curl))
                 if len(a.fingers) == 1:
                     self.taps.append((sample, a.fingers[0]))
             elif a.kind == "move":
                 self._moves.append(_Move(sample, sample + max(1, int(a.dur * self.fs)), a.dyaw, a.dpitch))
             self.truth.append({"t": sample / self.fs, "kind": a.kind, "fingers": a.fingers,
-                               "label": a.label, "dur": a.dur, "dyaw": a.dyaw, "dpitch": a.dpitch})
+                               "actual": actual, "label": a.label or "", "dur": a.dur,
+                               "dyaw": a.dyaw, "dpitch": a.dpitch, "curl": a.curl, "spread": a.spread})
+
+    def _slip(self, fingers: tuple[int, ...]) -> tuple[int, ...]:
+        if not self.slip_p or self.rng.random() >= self.slip_p:
+            return fingers
+        if len(fingers) > 1:  # one finger doesn't make it
+            drop = fingers[int(self.rng.integers(0, len(fingers)))]
+            return tuple(f for f in fingers if f != drop)
+        f = fingers[0]  # a neighbour comes along
+        n = f + (1 if f < 4 and (f == 0 or self.rng.random() < 0.5) else -1)
+        return tuple(sorted({f, n}))
 
     # ----- signal generation -------------------------------------------------
     def _next_samples(self, n: int) -> np.ndarray:
@@ -232,11 +267,19 @@ class SimGlove:
                 self.pitch += m.dpitch * frac
         self._moves = [m for m in self._moves if m.end > now]
         target = np.full(5, 0.15)
+        spread_target = np.zeros(5)
+        for a in self._pending:  # fingers move into position just before pressing
+            if a.kind == "press" and (a.t - a.lead) * self.fs <= now:
+                spread_target[list(a.fingers)] = a.spread
         for a in self._active:
-            target[list(a.fingers)] = 0.9
+            target[list(a.fingers)] = a.curl
+        for tr in self.truth[-6:]:  # hold the sideways position while the press lasts
+            if tr["kind"] == "press" and tr["t"] + tr["dur"] >= now / self.fs:
+                spread_target[list(tr["actual"])] = tr["spread"]
         alpha = 1 - np.exp(-dt / 0.04)  # 40 ms muscle-to-movement lag
         self._prev_curl = self.curl.copy()
         self.curl = self.curl + alpha * (target - self.curl)
+        self.spread = self.spread + (1 - np.exp(-dt / 0.05)) * (spread_target - self.spread)
         self._last_sensor_t = now
         self._sensor_dt = dt
 
@@ -249,7 +292,8 @@ class SimGlove:
         for k, f in enumerate(range(1, 5)):  # index..pinky
             angle = self.curl[f] * np.pi / 2
             rate = (self.curl[f] - self._prev_curl[f]) * (np.pi / 2) / max(self._sensor_dt, 1e-6)
-            acc = np.array([np.sin(angle), 0.02 * (k - 1.5), np.cos(angle)]) * ACC_LSB_PER_G
+            acc = np.array([np.sin(angle), np.sin(self.spread[f]) + 0.02 * (k - 1.5),
+                            np.cos(angle)]) * ACC_LSB_PER_G
             gyro = np.array([0.0, np.degrees(rate), 0.0]) * GYRO_LSB_PER_DPS
             v = np.concatenate([acc, gyro]) + self.rng.normal(0, [40, 40, 40, 20, 20, 20])
             out[k] = np.clip(np.rint(v), -32768, 32767)
