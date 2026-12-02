@@ -69,7 +69,7 @@ Live, replayed and simulated data all enter at block 2, so everything downstream
 **6. Decoder.**
 - First, scikit-learn LDA or a random forest on window features for rest + 5 finger taps + pinch, trained per user.
 - Later, a small causal TCN on filtered EMG plus bend/IMU channels, exported to ONNX.
-- Meta's public sEMG data (16 channels, 24-bit, wrist placement) is a large domain gap from 8 × 12-bit forearm channels. Pretraining on it is optional and comes after per-user classical models work.
+- Pretraining on emg2pose, emg2qwerty, Meta's neuromotor gestures and Ninapro DB2, with every dataset first transformed to look like 8 BisCute forearm channels: see [pretraining.md](pretraining.md). The pipeline is built and a CPU trial run works; the full run needs a GPU, and the trial showed no transfer to new users yet.
 
 **7. Intent and fusion.**
 - Gestures: threshold + N-of-M voting + hysteresis + refractory period → press/release. A held pinch becomes drag.

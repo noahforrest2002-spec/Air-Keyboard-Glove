@@ -1,0 +1,24 @@
+# Full pretraining run (GPU). See docs/pretraining.md.
+# Paths are relative to where you run `glove pretrain`; override with --data-root.
+sources:
+  emg2pose:            {root: data/emg2pose,     weight: 1.0}
+  emg2qwerty:          {root: data/emg2qwerty,   weight: 1.0}
+  neuromotor_gestures: {root: data/neuromotor,   weight: 1.0}
+  ninapro_db2:         {root: data/ninapro_db2,  weight: 1.5}   # closest to the glove: 8 forearm electrodes
+
+out_dir: runs/pretrain
+steps: 100000
+batch_size: 64
+window_s: 4.0
+warmup_s: 0.25
+lr: 0.001
+weight_decay: 0.01
+warmup_steps: 1000
+recon_weight: 0.5
+eval_every: 2000
+eval_batches: 20
+ckpt_every: 2000
+num_workers: 8
+device: auto
+amp: true
+encoder: {}   # defaults: dim 128, dilations 1..32 (2.5 s receptive field)

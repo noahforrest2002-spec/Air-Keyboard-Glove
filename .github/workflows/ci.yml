@@ -13,9 +13,13 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
-      - run: uv sync
-      - run: uv run ruff check .
-      - run: uv run pytest
+      - run: uv sync --extra stage1
+      - name: Install CPU-only PyTorch and the pretraining dependencies
+        run: |
+          uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+          uv pip install "h5py>=3.10" "pandas>=2.2" "tables>=3.9" "onnx>=1.16" "onnxruntime>=1.17"
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync pytest
 
   firmware:
     runs-on: ubuntu-latest
