@@ -1,1 +1,1 @@
-"""MediaPipe camera labelling and label-to-EMG alignment (training only)."""
+"""Camera labelling: find finger taps in webcam video (MediaPipe) and use them as training labels."""

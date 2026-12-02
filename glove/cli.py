@@ -11,9 +11,7 @@ import numpy as np
 from glove.dsp.quality import channel_quality
 from glove.protocol.packet import SeqTracker
 
-STUBS = {
-    "label": "Run MediaPipe camera labelling on a session (phase 4; needs a webcam)",
-}
+STUBS: dict[str, str] = {}
 
 
 def stream(args: argparse.Namespace) -> int:

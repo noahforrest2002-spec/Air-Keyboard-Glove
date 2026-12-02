@@ -24,7 +24,7 @@ from glove.dsp.features import FeatureExtractor, window_features
 from glove.dsp.filters import StreamFilter, remove_bias
 
 FINGERS = ("thumb", "index", "middle", "ring", "pinky")
-LABEL_KINDS = ("truth", "onset")
+LABEL_KINDS = ("truth", "onset", "camera")
 
 
 @dataclass

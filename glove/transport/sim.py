@@ -153,6 +153,7 @@ class SimGlove:
         self.pitch = 0.0
         self.curl = np.full(5, 0.15)
         self.spread = np.zeros(5)
+        self.curl_log: list | None = None  # set to [] to record (t, curl) for the simulated camera
         self._prev_curl = self.curl.copy()
         self._sensor_dt = 1 / SENSOR_RATE_HZ
         self.bend_open = self.rng.uniform(700, 1200, 5)
@@ -280,6 +281,8 @@ class SimGlove:
         self._prev_curl = self.curl.copy()
         self.curl = self.curl + alpha * (target - self.curl)
         self.spread = self.spread + (1 - np.exp(-dt / 0.05)) * (spread_target - self.spread)
+        if self.curl_log is not None:
+            self.curl_log.append((now / self.fs, self.curl.copy()))
         self._last_sensor_t = now
         self._sensor_dt = dt
 
