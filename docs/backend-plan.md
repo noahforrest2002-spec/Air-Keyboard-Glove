@@ -104,12 +104,12 @@ Live, replayed and simulated data all enter at block 2, so everything downstream
 
 | Phase | Hardware added | Software | Go on if |
 |---|---|---|---|
-| 1. EMG test, one arm | ESP32-S3, 4 BisCutes, electrodes, LiPo, isolator | Firmware, protocol, `glove stream` *(done)*, recorder, DSP, LDA | Taps from at least some fingers show clearly |
-| 1b. More EMG | 4 more BisCutes | 8-ch firmware build *(done)*, retrain | All five fingers separate with 8 channels |
-| 2. Air mouse | BNO085 | Quat block, BLE transport, cursor + pinch-click, uinput | Cursor control feels steady |
-| 3. String reels | 5 pots, reels, printed parts | Bend block, pot calibration | Pots track finger bend reliably |
-| 4. Finger IMUs | 4 LSM6DS3 + TCA9548A | Finger-IMU block, camera labelling, fused model, chording | First glove works end to end |
-| 5. Second glove | Everything again | Two-hand merge, BLE HID from the ESP32 | |
+| 1. EMG test, one arm | ESP32-S3, 4 BisCutes, electrodes, LiPo, isolator | Firmware, protocol, `glove stream`, recorder, features, tap decoder, calibration *(done in software)* | Taps from at least some fingers show clearly |
+| 1b. More EMG | 4 more BisCutes | 8-ch firmware build, retrain *(done in software)* | All five fingers separate with 8 channels |
+| 2. Air mouse | BNO085 | Quat block, BLE transport, cursor + clicks + clutch, uinput/pynput *(done in software; firmware untested)* | Cursor control feels steady |
+| 3. String reels | 5 pots, reels, printed parts | Bend block, pot calibration, pot-confirmed taps *(done in software; firmware untested)* | Pots track finger bend reliably |
+| 4. Finger IMUs | 4 LSM6DS3 + TCA9548A | Finger-IMU block and chording *(done in software; firmware untested)*; camera labelling and a fused model still to do | First glove works end to end |
+| 5. Second glove | Everything again | Two-hand merge *(done in simulator)*; BLE HID from the ESP32 still to do | |
 
 If phase 1b fails (8 BisCutes can't separate fingers), upgrade only the EMG: BioListener, Meower or PiEEG-16. That needs a new transport and a change to `emg.adc_bits` (or a 24-bit sample block); the rest of the pipeline carries over.
 

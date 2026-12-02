@@ -3,6 +3,7 @@
 Input gloves that replace the keyboard and mouse. A forearm sEMG band reads intent (clicks, key presses). Sensors in the glove track hand and finger position (cursor, which key). An ESP32-S3 streams everything to this software, which fuses it and drives the computer as a standard keyboard and mouse.
 
 - Architecture, latency budget and milestones: [docs/backend-plan.md](docs/backend-plan.md)
+- Using it (calibrate, run, gestures, chords): [docs/usage.md](docs/usage.md)
 - Wire protocol: [docs/protocol.md](docs/protocol.md)
 - Firmware and wiring: [firmware/README.md](firmware/README.md)
 - Pretraining on public sEMG datasets: [docs/pretraining.md](docs/pretraining.md)
@@ -24,14 +25,16 @@ Shared between the gloves: Ag/AgCl gel electrodes and an ADuM3160 USB isolator.
 
 ## Status
 
+Software is written and tested against the simulator for every phase below. **Nothing has run on real hardware yet.**
+
 | Phase | Hardware | Software |
 |---|---|---|
-| **1. EMG test, one arm (4 ch)** | ESP32-S3, 4 BisCutes | Firmware, protocol, `glove stream` working; recorder, DSP and LDA next |
-| 1b. 8 channels | 4 more BisCutes | 8-channel firmware build ready |
-| 2. Air mouse | BNO085 | Not started |
-| 3. String reels | Pots + reels | Not started |
-| 4. Finger IMUs | LSM6DS3 ×4 + mux | Not started |
-| 5. Second glove | Everything again | Not started |
+| **1. EMG test, one arm (4 ch)** | ESP32-S3, 4 BisCutes | Firmware; `glove stream`, `record`, `calibrate`, `train`, `replay`, `bench`; tap decoder |
+| 1b. 8 channels | 4 more BisCutes | 8-channel firmware build |
+| 2. Air mouse | BNO085 | Firmware driver (untested); cursor with smoothing, clutch and clicks; keyboard/mouse output |
+| 3. String reels | Pots + reels | Firmware driver (untested); pot calibration; pots confirm EMG taps |
+| 4. Finger IMUs | LSM6DS3 ×4 + mux | Firmware driver and BLE (untested); IMU offsets recorded. Camera labelling and a fused model not started. |
+| 5. Second glove | Everything again | Two gloves typing together works in the simulator. BLE keyboard from the ESP32 itself not started. |
 
 ## Quick start
 
@@ -40,7 +43,11 @@ uv sync --extra stage1
 uv run pytest
 uv run glove stream --sim                  # synthetic glove, no hardware needed
 uv run glove stream --port /dev/ttyACM0    # real glove, flashed with firmware/ (through the isolator)
+uv run glove calibrate --sim --fast --quiet --user sim
+uv run glove run --sim --fast --profile profiles/sim/profile.joblib --type-text "hello world"
 ```
+
+The full workflow (calibrate, run, record, replay, train, bench) and the gestures are in [docs/usage.md](docs/usage.md).
 
 Pretraining the decoder on emg2pose, emg2qwerty, Meta's neuromotor data and Ninapro (GPU recommended):
 
@@ -58,11 +65,16 @@ uv run glove pretrain --config config/pretrain.yaml --data-root data
 |---|---|
 | `firmware/` | ESP32-S3 firmware (PlatformIO); `lib/frame` is the shared C frame encoder |
 | `glove/protocol` | Protocol v2 encode/decode and stream parser |
-| `glove/transport` | USB serial, simulator; BLE later |
-| `glove/dsp` | Live filter, BisCute noise model, signal-quality checks |
-| `glove/models` | Causal TCN encoder, task heads, streaming runtime, ONNX export, per-user fine-tuning |
+| `glove/transport` | USB serial, Bluetooth LE, simulator (all sensors, scripted users, two gloves) |
+| `glove/dsp` | Live filter, EMG features, BisCute noise model, signal-quality checks |
+| `glove/models` | Tap decoder (NNLS/LDA/RF); causal TCN encoder, task heads, streaming runtime, ONNX export, fine-tuning |
 | `glove/pretrain` | Dataset loaders, glove-style transform, multi-task pretraining, linear probe, downloads |
-| `glove/bus`, `record`, `label`, `intent`, `hid`, `calib`, `ui` | Planned; see the backend plan |
+| `glove/bus`, `glove/record` | Clock sync, frame hub, HDF5 sessions |
+| `glove/calib` | Guided calibration and per-user profiles |
+| `glove/intent` | Gesture voting, chord typing + keymap, cursor, modes and the pause safety stop |
+| `glove/hid` | Keyboard/mouse output: uinput (Linux), pynput, or a recording sink |
+| `glove/run.py` | The live pipeline |
+| `glove/label`, `glove/ui` | Planned: camera labelling (needs a webcam), live viewer |
 
 ## Safety
 
