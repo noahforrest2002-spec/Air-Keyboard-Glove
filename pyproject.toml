@@ -1,7 +1,7 @@
 [project]
 name = "air-keyboard-glove"
 version = "0.0.1"
-description = "Host backend for EMG + hand-tracking gloves: streaming, decoding and virtual HID output"
+description = "Host backend for the Air-Keyboard-Glove (EMG + hand-tracking gloves, £289 ESP32-S3 build)"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -11,8 +11,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Stage 1: off-the-shelf ADS1299 board, recording, classical models
-stage1 = ["brainflow>=5.12", "pylsl>=1.16", "h5py>=3.10", "scikit-learn>=1.4", "pyqtgraph>=0.13", "PyQt6>=6.6"]
+# Phase 1: ESP32-S3 over isolated USB serial, recording, classical models
+stage1 = ["pyserial>=3.5", "h5py>=3.10", "scikit-learn>=1.4"]
+viewer = ["pyqtgraph>=0.13", "PyQt6>=6.6"]
+lsl = ["pylsl>=1.16"]
 ble = ["bleak>=0.22"]
 hid-linux = ["evdev>=1.7; sys_platform == 'linux'"]
 hid-desktop = ["pynput>=1.7"]
@@ -23,7 +25,7 @@ neural = ["torch>=2.2", "onnx>=1.16", "onnxruntime>=1.17"]
 glove = "glove.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8.0", "ruff>=0.5"]
+dev = ["pytest>=8.0", "ruff>=0.5", "pyserial>=3.5"]
 
 [build-system]
 requires = ["hatchling"]

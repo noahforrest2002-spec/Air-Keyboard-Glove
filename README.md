@@ -1,48 +1,62 @@
 # Air-Keyboard-Glove
 
-Host-side backend for a pair of input gloves. A forearm sEMG band reads intent (clicks, key presses), IMUs in a glove track hand and finger position (cursor, which key), and this software fuses both and drives the computer as a standard keyboard and mouse.
+Input gloves that replace the keyboard and mouse. A forearm sEMG band reads intent (clicks, key presses). Sensors in the glove track hand and finger position (cursor, which key). An ESP32-S3 streams everything to this software, which fuses it and drives the computer as a standard keyboard and mouse.
 
-The full architecture, latency budget and milestones are in [docs/backend-plan.md](docs/backend-plan.md).
+- Architecture, latency budget and milestones: [docs/backend-plan.md](docs/backend-plan.md)
+- Wire protocol: [docs/protocol.md](docs/protocol.md)
+- Firmware and wiring: [firmware/README.md](firmware/README.md)
 
-## Pipeline
+## Hardware: the £289 build
 
+Both gloves cost about £289, from off-the-shelf parts with no custom PCB. Per glove:
+
+| Part | Qty | Used for |
+|---|---|---|
+| ESP32-S3 dev board (Waveshare, DevKitC pinout) | 1 | Sampling, streaming, later BLE keyboard/mouse |
+| Muscle BioAmp BisCute EMG kit | 8 | EMG on the forearm, on the ESP32's 12-bit ADC |
+| BNO085 IMU | 1 | Hand orientation → cursor |
+| LSM6DS3 IMU + TCA9548A I²C mux | 4 + 1 | Finger spread and row reach |
+| String reels (b10k pots, badge reels, printed parts) | 5 | Finger bend |
+| 1200 mAh LiPo | 1 | Power |
+
+Shared between the gloves: Ag/AgCl gel electrodes and an ADuM3160 USB isolator.
+
+## Status
+
+| Phase | Hardware | Software |
+|---|---|---|
+| **1. EMG test, one arm (4 ch)** | ESP32-S3, 4 BisCutes | Firmware, protocol, `glove stream` working; recorder, DSP and LDA next |
+| 1b. 8 channels | 4 more BisCutes | 8-channel firmware build ready |
+| 2. Air mouse | BNO085 | Not started |
+| 3. String reels | Pots + reels | Not started |
+| 4. Finger IMUs | LSM6DS3 ×4 + mux | Not started |
+| 5. Second glove | Everything again | Not started |
+
+## Quick start
+
+```bash
+uv sync --extra stage1
+uv run pytest
+uv run glove stream --sim                  # synthetic glove, no hardware needed
+uv run glove stream --port /dev/ttyACM0    # real glove, flashed with firmware/ (through the isolator)
 ```
-transport → bus (LSL) → dsp → decoder → intent → hid
-                 └→ recorder → label/align → train/calibrate → decoder
-```
+
+`glove stream` prints the frame rate, dropped frames, CRC errors and a health flag for each channel once a second. The flags are `saturated`, `flat` (lead off) and `hum` (poor contact).
+
+## Code layout
 
 | Package | Role |
 |---|---|
-| `glove/protocol` | Binary frame format shared with the firmware (implemented) |
-| `glove/transport` | BLE, USB serial, BrainFlow (stage 1), simulator |
-| `glove/bus` | Ring buffers, Lab Streaming Layer, clock alignment |
-| `glove/record` | HDF5 session recorder |
-| `glove/label` | MediaPipe camera labelling and alignment |
-| `glove/dsp` | Causal filters, windowing, EMG features |
-| `glove/models` | LDA/RF and TCN decoders, ONNX runtime |
-| `glove/intent` | Debounce, cursor, chord typing, mode state machine |
-| `glove/hid` | Virtual keyboard/mouse (uinput on Linux, pynput elsewhere) |
-| `glove/calib` | 2-minute per-wearing calibration |
-| `glove/ui` | Live signal viewer, calibration prompts |
-
-## Milestones
-
-1. EMG only: decode 5 finger taps on a desk
-2. Air mouse: hand IMU cursor + EMG pinch-click
-3. Fused model: finger IMUs + camera-labelled training
-4. Typing: chording first
-5. Both hands, BLE HID, custom PCB
-
-## Development
-
-```bash
-uv sync
-uv run pytest
-uv run glove --help
-```
-
-Optional extras: `uv sync --extra stage1` (hardware, recording, classical models), plus `ble`, `hid-linux`, `hid-desktop`, `label` and `neural`.
+| `firmware/` | ESP32-S3 firmware (PlatformIO); `lib/frame` is the shared C frame encoder |
+| `glove/protocol` | Protocol v2 encode/decode and stream parser |
+| `glove/transport` | USB serial, simulator; BLE later |
+| `glove/dsp` | Signal-quality checks; filters and features next |
+| `glove/bus`, `record`, `label`, `models`, `intent`, `hid`, `calib`, `ui` | Planned; see the backend plan |
 
 ## Safety
 
-While electrodes are on skin, never connect the device by USB to a computer that is charging from the mains unless the USB link is isolated. Run on battery and BLE.
+The BisCute boards are wired straight to the ESP32, so while electrodes are on skin the glove must never connect to anything mains-powered:
+- Run on the LiPo and stream over Bluetooth.
+- When you need USB (flashing or phase-1 streaming), go **through the ADuM3160 isolator**.
+- Never charge while wearing the glove.
+- Keep early sessions short and check your skin for irritation from the gel electrodes.
