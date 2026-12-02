@@ -34,7 +34,7 @@ Last: **crc16** (u16), CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) over every 
 ## Sizes and rates
 
 - 10 samples × 8 channels gives 175 bytes per frame with no optional blocks, which fits a single BLE notification at MTU 247. At 2 kHz that is 200 frames/s ≈ 280 kbps on the wire.
-- The IMU and bend blocks run at about 100 Hz, so only about 1 frame in 2 carries them.
+- The slow sensors run at 100 Hz. The firmware puts hand orientation + pots in even-numbered frames and the finger IMUs in odd-numbered frames. With 8 EMG channels the largest frame is then 224 bytes (finger block); all three blocks in one frame would be 250 bytes, over the 244-byte limit of one BLE notification.
 
 ## Parsing a byte stream
 

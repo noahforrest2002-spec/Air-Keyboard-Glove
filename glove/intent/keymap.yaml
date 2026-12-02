@@ -1,8 +1,40 @@
-rest: null
-# chord (fingers down, thumb..pinky as 0/1) -> key
-"01000": a
-"00100": e
-"00010": i
-"00001": o
-"01100": t
+# One-hand chord layout: fingers thumb..pinky as 0/1 -> key.
+# All 31 combinations are used. The most frequent letters get the easiest chords.
+# Special actions: "mode" switches cursor <-> typing, "pause" stops all output.
+"00000": rest
+# single fingers
 "10000": space
+"01000": e
+"00100": t
+"00010": a
+"00001": o
+# pairs
+"01100": i
+"00110": n
+"00011": s
+"01010": h
+"00101": r
+"01001": d
+"11000": l
+"10100": c
+"10010": u
+"10001": mode
+# triples
+"01110": m
+"00111": w
+"11100": f
+"01011": g
+"01101": y
+"10110": p
+"11010": b
+"10011": v
+"11001": k
+"10101": backspace
+# fours
+"01111": enter
+"11110": j
+"11101": x
+"11011": q
+"10111": z
+# all five
+"11111": pause

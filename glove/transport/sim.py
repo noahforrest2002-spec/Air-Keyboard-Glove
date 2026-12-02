@@ -1,13 +1,25 @@
-"""Synthetic glove: 12-bit EMG frames that look like BisCute output on the ESP32 ADC.
+"""Synthetic glove for testing everything without hardware.
 
-Each channel is mid-rail bias + noise + 50 Hz hum, and a random "finger" tap
-every so often adds a band-limited burst on the channels nearest that finger.
+EMG: 12-bit BisCute-like channels (mid-rail bias, noise, 50 Hz hum via the shared
+``glove.dsp.biscute`` model). An active finger adds a band-limited burst on the
+channels nearest it around the forearm ring.
+
+Other sensors (optional, each at 100 Hz like the firmware: orientation + pots on
+even frames, finger IMUs on odd frames):
+- ``quat``: BNO085-style hand orientation from a yaw/pitch that drifts or is scripted
+- ``bend``: 5 string-reel pots, thumb..pinky, following each finger's curl
+- ``finger``: 4 LSM6DS3-style accel+gyro (index..pinky) responding to curl
+
+Fingers are numbered 0..4 = thumb, index, middle, ring, pinky. Activity is either
+random taps (``tap_rate_hz``) or a script of timed actions (``script``), and every
+action is logged in ``truth`` for scoring.
 """
 
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
 
 import numpy as np
 from scipy import signal
@@ -16,6 +28,67 @@ from glove.dsp.biscute import BiscuteParams, to_biscute_counts
 from glove.protocol.packet import Frame
 
 SAMPLES_PER_FRAME = 10
+FINGERS = ("thumb", "index", "middle", "ring", "pinky")
+TAP_S = 0.12
+SENSOR_RATE_HZ = 100
+
+# LSM6DS3 at +-4 g and +-2000 dps
+ACC_LSB_PER_G = 8192.0
+GYRO_LSB_PER_DPS = 14.3
+
+
+@dataclass
+class Action:
+    """Something the simulated hand does at time ``t`` (seconds since start)."""
+
+    t: float
+    kind: str  # "press" (fingers active for dur) | "move" (rotate hand over dur)
+    fingers: tuple[int, ...] = ()
+    dur: float = TAP_S
+    dyaw: float = 0.0  # radians
+    dpitch: float = 0.0
+
+    @property
+    def label(self) -> str:
+        return "+".join(FINGERS[f] for f in self.fingers)
+
+
+def tap(t: float, finger: int) -> Action:
+    return Action(t, "press", (finger,))
+
+
+def chord(t: float, fingers: Iterable[int], dur: float = TAP_S) -> Action:
+    return Action(t, "press", tuple(sorted(fingers)), dur)
+
+
+def hold(t: float, fingers: Iterable[int] | int, dur: float) -> Action:
+    fingers = (fingers,) if isinstance(fingers, int) else tuple(sorted(fingers))
+    return Action(t, "press", fingers, dur)
+
+
+def move(t: float, dyaw: float, dpitch: float, dur: float) -> Action:
+    return Action(t, "move", dur=dur, dyaw=dyaw, dpitch=dpitch)
+
+
+def quat_from_yaw_pitch(yaw: float, pitch: float) -> tuple[float, float, float, float]:
+    """(w, x, y, z) for yaw about z, then pitch about y."""
+    cy, sy = np.cos(yaw / 2), np.sin(yaw / 2)
+    cp, sp = np.cos(pitch / 2), np.sin(pitch / 2)
+    return (float(cy * cp), float(-sy * sp), float(cy * sp), float(sy * cp))
+
+
+@dataclass
+class _Active:
+    fingers: tuple[int, ...]
+    end: int  # sample index
+
+
+@dataclass
+class _Move:
+    start: int
+    end: int
+    dyaw: float
+    dpitch: float
 
 
 class SimGlove:
@@ -30,49 +103,174 @@ class SimGlove:
         tap_rate_hz: float = 1.0,
         burst_counts: float = 400.0,
         seed: int | None = 0,
+        sensors: Iterable[str] = ("emg",),
+        clock_drift_ppm: float = 0.0,
+        clock_offset_us: int = 0,
+        drift_rad_per_s: float = 0.02,
     ) -> None:
         self.n_channels = n_channels
         self.fs = sample_rate_hz
         self.hand_id = hand_id
         self.tap_rate = tap_rate_hz
+        self.sensors = set(sensors) | {"emg"}
         self.rng = np.random.default_rng(seed)
+        self.clock_drift = clock_drift_ppm * 1e-6
+        self.clock_offset_us = clock_offset_us
+        self.drift = drift_rad_per_s
         self._t = 0  # samples generated so far
         self._seq = 0
         self._sos = signal.butter(4, [30, 300], btype="bandpass", fs=sample_rate_hz, output="sos")
         self._zi = np.zeros((self._sos.shape[0], 2, n_channels))
-        self._burst_left = 0
-        self._burst_gain = np.zeros(n_channels)
-        self.taps: list[tuple[int, int]] = []  # (sample index, finger) for tests
+        idx = np.arange(n_channels)
+        self._finger_gain = np.zeros((5, n_channels))
+        for f in range(5):
+            centre = f * n_channels / 5
+            dist = np.minimum(abs(idx - centre), n_channels - abs(idx - centre))
+            self._finger_gain[f] = np.exp(-(dist**2) / 1.5)
         self.params = BiscuteParams(
             gain=np.full(n_channels, burst_counts), noise_counts=noise_counts,
             hum_counts=hum_counts, bias=bias,
         )
+        # Script and state
+        self._pending: list[Action] = []
+        self._active: list[_Active] = []
+        self._moves: list[_Move] = []
+        self.taps: list[tuple[int, int]] = []  # (sample index, finger) for single-finger presses
+        self.truth: list[dict] = []  # every action performed, with its time in seconds
+        self.scripted = False
+        # Slow sensors
+        self.yaw = 0.0
+        self.pitch = 0.0
+        self.curl = np.full(5, 0.15)
+        self._prev_curl = self.curl.copy()
+        self._sensor_dt = 1 / SENSOR_RATE_HZ
+        self.bend_open = self.rng.uniform(700, 1200, 5)
+        self.bend_fist = self.rng.uniform(2800, 3400, 5)
+        self._last_sensor_t = 0
 
+    # ----- scripting ---------------------------------------------------------
+    @property
+    def now(self) -> float:
+        return self._t / self.fs
+
+    def mcu_time(self, t: float) -> float:
+        """Simulated seconds -> the glove's own clock (seconds), as the pipeline sees it."""
+        return t * (1 + self.clock_drift) + self.clock_offset_us / 1e6
+
+    def truth_events(self) -> list[tuple[float, str, str]]:
+        """(mcu time, kind, label) for every performed action, for recording as ``truth``."""
+        return [(self.mcu_time(e["t"]), "truth" if e["kind"] == "press" else "truth_move",
+                 e["label"] if e["kind"] == "press" else f"{e['dyaw']:.3f},{e['dpitch']:.3f}")
+                for e in self.truth]
+
+    def script(self, actions: Iterable[Action]) -> SimGlove:
+        """Replace random taps with these timed actions (times in seconds from start)."""
+        self.scripted = True
+        self._pending.extend(actions)
+        self._pending.sort(key=lambda a: a.t)
+        return self
+
+    def follow(self, fingers: Iterable[int] | int, dur: float = TAP_S,
+               reaction: tuple[float, float] = (0.2, 0.4)) -> Action:
+        """React to a prompt: press ``fingers`` after a human-like reaction time."""
+        self.scripted = True
+        fingers = (fingers,) if isinstance(fingers, int) else tuple(fingers)
+        a = Action(self.now + float(self.rng.uniform(*reaction)), "press", tuple(sorted(fingers)), dur)
+        self._pending.append(a)
+        self._pending.sort(key=lambda x: x.t)
+        return a
+
+    def _start_due_actions(self, i: int) -> None:
+        sample = self._t + i
+        while self._pending and self._pending[0].t * self.fs <= sample:
+            a = self._pending.pop(0)
+            if a.kind == "press":
+                self._active.append(_Active(a.fingers, sample + int(a.dur * self.fs)))
+                if len(a.fingers) == 1:
+                    self.taps.append((sample, a.fingers[0]))
+            elif a.kind == "move":
+                self._moves.append(_Move(sample, sample + max(1, int(a.dur * self.fs)), a.dyaw, a.dpitch))
+            self.truth.append({"t": sample / self.fs, "kind": a.kind, "fingers": a.fingers,
+                               "label": a.label, "dur": a.dur, "dyaw": a.dyaw, "dpitch": a.dpitch})
+
+    # ----- signal generation -------------------------------------------------
     def _next_samples(self, n: int) -> np.ndarray:
         drive = self.rng.normal(0, 1, (n, self.n_channels))
-        env = np.zeros(n)
+        gain = np.zeros((n, self.n_channels))
         for i in range(n):
-            if self._burst_left == 0 and self.rng.random() < self.tap_rate / self.fs:
-                finger = int(self.rng.integers(0, 5))
-                centre = finger * self.n_channels / 5
-                idx = np.arange(self.n_channels)
-                dist = np.minimum(abs(idx - centre), self.n_channels - abs(idx - centre))
-                self._burst_gain = np.exp(-(dist**2) / 1.5)
-                self._burst_left = int(0.12 * self.fs)
-                self.taps.append((self._t + i, finger))
-            if self._burst_left:
-                env[i] = 1.0
-                self._burst_left -= 1
+            if self.scripted:
+                self._start_due_actions(i)
+            elif not self._active and self.rng.random() < self.tap_rate / self.fs:
+                f = int(self.rng.integers(0, 5))
+                self._pending.append(tap((self._t + i) / self.fs, f))
+                self._start_due_actions(i)
+            sample = self._t + i
+            self._active = [a for a in self._active if a.end > sample]
+            for a in self._active:
+                for f in a.fingers:
+                    gain[i] += self._finger_gain[f]
         burst, self._zi = signal.sosfilt(self._sos, drive, axis=0, zi=self._zi)
-        unit = env[:, None] * self._burst_gain[None, :] * burst  # unit-scale sEMG
+        unit = gain * burst
         counts = to_biscute_counts(unit, self.params, self.rng, fs=self.fs, t0=self._t / self.fs)
         self._t += n
         return counts
 
+    def _update_slow_sensors(self) -> None:
+        """Advance hand orientation and finger curl to the current time."""
+        dt = (self._t - self._last_sensor_t) / self.fs
+        if dt <= 0:
+            return
+        now = self._t
+        if not self.scripted and self.drift:
+            self.yaw += self.rng.normal(0, self.drift * np.sqrt(dt))
+            self.pitch += self.rng.normal(0, self.drift * np.sqrt(dt))
+        for m in self._moves:
+            lo, hi = max(m.start, self._last_sensor_t), min(m.end, now)
+            if hi > lo:
+                frac = (hi - lo) / (m.end - m.start)
+                self.yaw += m.dyaw * frac
+                self.pitch += m.dpitch * frac
+        self._moves = [m for m in self._moves if m.end > now]
+        target = np.full(5, 0.15)
+        for a in self._active:
+            target[list(a.fingers)] = 0.9
+        alpha = 1 - np.exp(-dt / 0.04)  # 40 ms muscle-to-movement lag
+        self._prev_curl = self.curl.copy()
+        self.curl = self.curl + alpha * (target - self.curl)
+        self._last_sensor_t = now
+        self._sensor_dt = dt
+
+    def _bend(self) -> np.ndarray:
+        counts = self.bend_open + self.curl * (self.bend_fist - self.bend_open)
+        return np.clip(np.rint(counts + self.rng.normal(0, 6, 5)), 0, 4095).astype(np.uint16)
+
+    def _finger_imu(self) -> np.ndarray:
+        out = np.zeros((4, 6), np.int16)
+        for k, f in enumerate(range(1, 5)):  # index..pinky
+            angle = self.curl[f] * np.pi / 2
+            rate = (self.curl[f] - self._prev_curl[f]) * (np.pi / 2) / max(self._sensor_dt, 1e-6)
+            acc = np.array([np.sin(angle), 0.02 * (k - 1.5), np.cos(angle)]) * ACC_LSB_PER_G
+            gyro = np.array([0.0, np.degrees(rate), 0.0]) * GYRO_LSB_PER_DPS
+            v = np.concatenate([acc, gyro]) + self.rng.normal(0, [40, 40, 40, 20, 20, 20])
+            out[k] = np.clip(np.rint(v), -32768, 32767)
+        return out
+
     def frame(self) -> Frame:
-        ts_us = int(self._t * 1_000_000 / self.fs)
-        f = Frame(self.hand_id, self._seq & 0xFFFF, ts_us & 0xFFFFFFFF,
-                  self._next_samples(SAMPLES_PER_FRAME))
+        mcu_us = int(self._t * 1_000_000 / self.fs * (1 + self.clock_drift)) + self.clock_offset_us
+        emg = self._next_samples(SAMPLES_PER_FRAME)
+        f = Frame(self.hand_id, self._seq & 0xFFFF, mcu_us & 0xFFFFFFFF, emg)
+        # Like the firmware: hand orientation + pots on even frames, finger IMUs on odd
+        # frames, so each updates at 100 Hz and no frame exceeds one BLE notification.
+        if self.sensors - {"emg"}:
+            if self._seq % 2 == 0:
+                self._update_slow_sensors()
+                if "quat" in self.sensors:
+                    q = np.array(quat_from_yaw_pitch(self.yaw, self.pitch)) + self.rng.normal(0, 2e-4, 4)
+                    f.hand_quat = tuple(float(v) for v in q / np.linalg.norm(q))
+                if "bend" in self.sensors:
+                    f.bend = self._bend()
+            elif "finger" in self.sensors:
+                f.finger_imu = self._finger_imu()
         self._seq += 1
         return f
 
@@ -87,3 +285,20 @@ class SimGlove:
                     time.sleep(delay)
             yield self.frame()
             n += 1
+
+
+@dataclass
+class SimPair:
+    """Left and right gloves; frames alternate left, right, left, ..."""
+
+    left: SimGlove = field(default_factory=lambda: SimGlove(hand_id=0, seed=10))
+    right: SimGlove = field(default_factory=lambda: SimGlove(hand_id=1, seed=11))
+
+    @classmethod
+    def make(cls, **kw) -> SimPair:
+        return cls(SimGlove(hand_id=0, seed=10, **kw), SimGlove(hand_id=1, seed=11, **kw))
+
+    def frames(self, realtime: bool = True, duration_s: float | None = None) -> Iterator[Frame]:
+        for fl, fr in zip(self.left.frames(realtime, duration_s), self.right.frames(False, duration_s)):
+            yield fl
+            yield fr

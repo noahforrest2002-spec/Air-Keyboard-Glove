@@ -1,0 +1,340 @@
+"""Phase-1 and output commands: record, train, calibrate, run, replay, bench."""
+
+from __future__ import annotations
+
+import argparse
+import time
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+
+SIM_SENSORS = ("quat", "bend", "finger")
+
+
+# ----- sources ---------------------------------------------------------------
+def add_source_args(p: argparse.ArgumentParser, sim_default_channels: int = 8) -> None:
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--port", default="auto", help="USB serial port (default: auto-detect the ESP32-S3)")
+    g.add_argument("--ble", nargs="*", metavar="NAME", help="connect over Bluetooth (optionally by name)")
+    g.add_argument("--sim", action="store_true", help="use the simulated glove")
+    p.add_argument("--baud", type=int, default=921600)
+    p.add_argument("--channels", type=int, default=sim_default_channels, help="EMG channels for --sim")
+    p.add_argument("--sim-seed", type=int, default=5, help="simulated user (keep the same for calibrate and run)")
+    p.add_argument("--fast", action="store_true", help="with --sim, run faster than real time")
+
+
+def open_source(args, sensors=SIM_SENSORS):
+    """Returns (frames iterator, simulated glove or None, closer)."""
+    if args.sim:
+        from glove.transport.sim import SimGlove
+
+        g = SimGlove(n_channels=args.channels, sensors=sensors, seed=args.sim_seed, tap_rate_hz=0.0)
+        g.scripted = True  # nothing happens unless scripted or prompted
+        return g.frames(realtime=not args.fast), g, lambda: None
+    if args.ble is not None:
+        from glove.transport.ble import BleGlove
+
+        b = BleGlove(args.ble or None).start()
+        return b.frames(), None, b.close
+    from glove.transport.serial import SerialGlove
+
+    s = SerialGlove(args.port, args.baud)
+    print(f"Reading {s.port}")
+    return s.frames(), None, s.close
+
+
+def _clock(args):
+    return (lambda: 0.0) if getattr(args, "fast", False) else time.monotonic
+
+
+# ----- record ----------------------------------------------------------------
+def record(args) -> int:
+    from glove.record.session import SessionWriter
+    from glove.transport.sim import tap
+
+    frames, sim, close = open_source(args)
+    w = SessionWriter(args.out, user=args.user, sim=bool(sim), channels=args.channels if sim else 0,
+                      fs=2000.0)
+    try:
+        if args.prompted:
+            from glove.calib.protocol import Prompter, default_steps, run_protocol
+
+            run_protocol(frames, w, default_steps(args.reps), Prompter(), glove=sim)
+        else:
+            if sim is not None:  # random single-finger taps so the recording has something in it
+                rng = np.random.default_rng(args.sim_seed)
+                t, acts = 0.5, []
+                while t < args.duration - 0.5:
+                    acts.append(tap(t, int(rng.integers(0, 5))))
+                    t += float(rng.uniform(0.5, 1.2))
+                sim.script(acts)
+            clock, start = _clock(args), time.monotonic()
+            for f in frames:
+                w.add_frame(f, clock())
+                if (sim is not None and sim.now >= args.duration) or \
+                        (sim is None and time.monotonic() - start >= args.duration):
+                    break
+    finally:
+        close()
+    if sim is not None:
+        for t, kind, label in sim.truth_events():
+            w.add_event(t, kind, label, hand=sim.hand_id)
+    print(f"wrote {w.close()}")
+    return 0
+
+
+# ----- train -----------------------------------------------------------------
+def train(args) -> int:
+    from glove.calib.protocol import Profile, _fit_bend, _fit_imu
+    from glove.models.classical import TapDecoder
+    from glove.record.session import load_session
+
+    sessions = [load_session(p) for p in args.sessions]
+    if len(sessions) >= 2:
+        accs = []
+        for i, held in enumerate(sessions):
+            dec = TapDecoder(model_kind=args.model).fit_sessions([s for j, s in enumerate(sessions) if j != i])
+            accs.append(_window_accuracy(dec, held))
+        print("leave-one-session-out per-finger accuracy: "
+              + ", ".join(f"{Path(s.path).name} {a:.3f}" for s, a in zip(sessions, accs)))
+    dec = TapDecoder(model_kind=args.model).fit_sessions(sessions)
+    prof = Profile(user=args.user, decoder=dec)
+    hand = next(iter(sessions[0].hands))
+    _fit_bend(prof, sessions[0], hand)
+    _fit_imu(prof, sessions[0], hand)
+    print(f"wrote {prof.save(args.out)}")
+    return 0
+
+
+def _window_accuracy(dec, session) -> float:
+    """Mean over fingers of balanced (active vs not) accuracy on labelled windows."""
+    accs = []
+    for h in session.hands:
+        x, y = dec.session_dataset(session, h)
+        pred = dec.predict_proba(x) > 0.5
+        for f in range(5):
+            pos, neg = y[:, f] == 1, y[:, f] == 0
+            if pos.any() and neg.any():
+                accs.append(0.5 * (pred[pos, f].mean() + (~pred[neg, f]).mean()))
+    return float(np.mean(accs)) if accs else float("nan")
+
+
+# ----- calibrate -------------------------------------------------------------
+def calibrate(args) -> int:
+    from glove.calib.protocol import (
+        Prompter,
+        QuietPrompter,
+        build_profile,
+        default_steps,
+        run_protocol,
+    )
+    from glove.record.session import SessionWriter
+
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    session_path = Path(args.sessions_dir) / f"{args.user}-calib-{stamp}.h5"
+    frames, sim, close = open_source(args)
+    w = SessionWriter(session_path, user=args.user, sim=bool(sim), channels=args.channels if sim else 0,
+                      fs=2000.0, kind="calibration")
+    prompter = QuietPrompter() if args.quiet else Prompter()
+    print("Calibration: follow the prompts. It takes about 2 minutes.")
+    try:
+        run_protocol(frames, w, default_steps(args.reps, chords=not args.no_chords), prompter, glove=sim)
+    finally:
+        close()
+    w.close()
+    prof = build_profile(session_path, args.user, model_kind=args.model)
+    out = prof.save(Path(args.profiles_dir) / args.user / "profile.joblib")
+    acc = "n/a" if prof.heldout_accuracy is None else f"{prof.heldout_accuracy:.0%}"
+    print(f"session: {session_path}\nprofile: {out}\nheld-out tap accuracy: {acc}")
+    bad = [i + 1 for i, f in enumerate(prof.channel_quality) if f]
+    if bad:
+        print(f"check electrodes on channels {bad}: {[prof.channel_quality[i - 1] for i in bad]}")
+    if prof.bend_open is not None:
+        print(f"string reels: open {prof.bend_open.round().astype(int).tolist()}, "
+              f"fist {prof.bend_fist.round().astype(int).tolist()}")
+    return 0
+
+
+# ----- run -------------------------------------------------------------------
+def run(args) -> int:
+    from glove.calib.protocol import Profile
+    from glove.hid import NullSink, make_sink
+    from glove.run import Pipeline, script_for_text
+
+    prof = Profile.load(args.profile)
+    sink = make_sink(args.hid)
+    pipe = Pipeline(prof, sink, start_mode=args.start_mode)
+    frames, sim, close = open_source(args)
+    if sim is not None and args.type_text:
+        sim.script(script_for_text(args.type_text, unpause=args.start_mode == "paused"))
+        if args.duration is None:
+            args.duration = len(args.type_text) * 0.45 + 3.0
+    listener = _pause_hotkey(args.pause_key, pipe) if args.pause_key else None
+    print(f"Output: {args.hid}. Mode: {pipe.modes.mode}. "
+          "All-five-finger chord pauses/resumes; thumb+pinky switches cursor/typing.")
+    start, last = time.monotonic(), 0.0
+    try:
+        for f in frames:
+            pipe.feed(f, sim.now if sim is not None else None)
+            now = sim.now if sim is not None else time.monotonic() - start
+            if now - last >= 1.0:
+                last = now
+                chord = pipe.chords[-1][1].key if pipe.chords else "-"
+                print(f"\r[{now:6.1f}s] mode {pipe.modes.mode:<7} last chord {chord!s:<10}", end="", flush=True)
+            if args.duration is not None and now >= args.duration:
+                break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        sink.release_all()
+        close()
+        if listener is not None:
+            listener.stop()
+    print()
+    if isinstance(sink, NullSink):
+        print(f"typed: {sink.text!r}   mouse moved {sink.motion}")
+    return 0
+
+
+def _pause_hotkey(key: str, pipe):
+    try:
+        from pynput import keyboard
+    except ImportError:
+        print("pause hotkey needs pynput (uv sync --extra hid-desktop); continuing without it")
+        return None
+    hk = keyboard.HotKey(keyboard.HotKey.parse(key), lambda: pipe.pause("hotkey"))
+    listener = keyboard.Listener(on_press=lambda k: hk.press(listener.canonical(k)),
+                                 on_release=lambda k: hk.release(listener.canonical(k)))
+    listener.start()
+    return listener
+
+
+# ----- replay ----------------------------------------------------------------
+def replay(args) -> int:
+    from glove.calib.protocol import Profile
+    from glove.hid import NullSink
+    from glove.models.classical import parse_fingers
+    from glove.record.session import load_session
+    from glove.run import Pipeline, score_taps
+
+    s = load_session(args.session)
+    sink = NullSink()
+    pipe = Pipeline(Profile.load(args.profile), sink, start_mode=args.start_mode)
+    t0, host0 = time.monotonic(), None
+    for frame, host in s.frames():
+        if args.realtime:
+            host0 = host if host0 is None else host0
+            time.sleep(max(0.0, (host - host0) - (time.monotonic() - t0)))
+        pipe.feed(frame, host)
+    truth = [{"t": e["t"], "kind": "press", "fingers": parse_fingers(e["label"])}
+             for kind in ("truth", "onset") for e in s.events_of(kind)]
+    print(f"{s.path.name}: {sum(1 for _, e in pipe.finger_events if e.kind == 'down')} finger presses, "
+          f"{len(pipe.chords)} chords, typed {sink.text!r}")
+    if truth:
+        sc = score_taps(pipe.finger_events, truth)
+        print(f"vs recorded truth: recall {sc['recall']:.3f}  precision {sc['precision']:.3f}  "
+              f"latency p50 {sc['latency_ms_p50']:.0f} ms  p95 {sc['latency_ms_p95']:.0f} ms")
+    return 0
+
+
+# ----- bench -----------------------------------------------------------------
+def bench(args) -> int:
+    """Per-stage processing time and simulated tap-to-key latency against the 50 ms budget."""
+    import tempfile
+
+    from glove.calib.protocol import (
+        Profile,
+        QuietPrompter,
+        build_profile,
+        default_steps,
+        run_protocol,
+    )
+    from glove.hid import NullSink
+    from glove.record.session import SessionWriter
+    from glove.run import Pipeline, score_taps, script_for_text
+    from glove.transport.sim import SimGlove
+
+    if args.profile:
+        prof = Profile.load(args.profile)
+    else:
+        print("no --profile: calibrating a simulated user first")
+        g = SimGlove(n_channels=args.channels, sensors=SIM_SENSORS, seed=args.sim_seed, tap_rate_hz=0)
+        with tempfile.TemporaryDirectory() as d:
+            w = SessionWriter(Path(d) / "c.h5", fs=2000.0)
+            run_protocol(g.frames(realtime=False), w, default_steps(), QuietPrompter(), glove=g)
+            w.close()
+            prof = build_profile(Path(d) / "c.h5", "bench")
+    g = SimGlove(n_channels=args.channels, sensors=SIM_SENSORS, seed=args.sim_seed, tap_rate_hz=0)
+    acts = script_for_text(args.text)
+    g.script(acts)
+    pipe = Pipeline(prof, NullSink())
+    for f in g.frames(realtime=False, duration_s=acts[-1].t + 1.5):
+        pipe.feed(f, g.now)
+    sc = score_taps(pipe.finger_events, g.truth)
+    print("processing time per frame (5 ms of data), ms:")
+    for k, (p50, p95) in pipe.timings.summary().items():
+        print(f"  {k:<24} p50 {p50:6.3f}   p95 {p95:6.3f}")
+    print(f"tap detection after muscle onset (simulated): p50 {sc['latency_ms_p50']:.0f} ms, "
+          f"p95 {sc['latency_ms_p95']:.0f} ms  (recall {sc['recall']:.3f}, precision {sc['precision']:.3f})")
+    link = {"usb": 5.0, "ble": 15.0}[args.link]
+    total = sc["latency_ms_p95"] + link + 5.0  # + link + 10-sample batching on the glove
+    verdict = "within" if total <= 50 else "over"
+    print(f"estimated p95 end to end over {args.link.upper()}: {total:.0f} ms ({verdict} the 50 ms budget)")
+    return 0
+
+
+# ----- argparse wiring -------------------------------------------------------
+def register(sub) -> None:
+    r = sub.add_parser("record", help="Record a session to HDF5")
+    add_source_args(r)
+    r.add_argument("--out", required=True)
+    r.add_argument("--user", default="me")
+    r.add_argument("--duration", type=float, default=60.0)
+    r.add_argument("--prompted", action="store_true", help="follow the calibration prompts while recording")
+    r.add_argument("--reps", type=int, default=10)
+    r.set_defaults(func=record)
+
+    t = sub.add_parser("train", help="Train a tap decoder from recorded sessions")
+    t.add_argument("sessions", nargs="+")
+    t.add_argument("--out", required=True, help="profile file to write, e.g. profiles/me/profile.joblib")
+    t.add_argument("--user", default="me")
+    t.add_argument("--model", choices=["nnls", "lda", "rf"], default="nnls")
+    t.set_defaults(func=train)
+
+    c = sub.add_parser("calibrate", help="Guided ~2-minute calibration; writes a profile")
+    add_source_args(c)
+    c.add_argument("--user", default="me")
+    c.add_argument("--reps", type=int, default=10, help="taps per finger")
+    c.add_argument("--no-chords", action="store_true")
+    c.add_argument("--model", choices=["nnls", "lda", "rf"], default="nnls")
+    c.add_argument("--profiles-dir", default="profiles")
+    c.add_argument("--sessions-dir", default="sessions")
+    c.add_argument("--quiet", action="store_true", help="don't print prompts (for --sim)")
+    c.set_defaults(func=calibrate)
+
+    u = sub.add_parser("run", help="Live decoding to keyboard and mouse")
+    add_source_args(u)
+    u.add_argument("--profile", required=True)
+    u.add_argument("--hid", choices=["null", "uinput", "pynput"], default="null",
+                   help="where output goes (null = print only)")
+    u.add_argument("--start-mode", choices=["paused", "cursor", "typing"], default="paused")
+    u.add_argument("--duration", type=float)
+    u.add_argument("--type-text", help="with --sim: the simulated user types this")
+    u.add_argument("--pause-key", help="keyboard hotkey that pauses output, e.g. '<ctrl>+<alt>+p'")
+    u.set_defaults(func=run)
+
+    p = sub.add_parser("replay", help="Run a recorded session through the live pipeline and score it")
+    p.add_argument("session")
+    p.add_argument("--profile", required=True)
+    p.add_argument("--start-mode", choices=["paused", "cursor", "typing"], default="typing")
+    p.add_argument("--realtime", action="store_true")
+    p.set_defaults(func=replay)
+
+    b = sub.add_parser("bench", help="Measure processing time and tap-to-key latency on the simulator")
+    b.add_argument("--profile")
+    b.add_argument("--channels", type=int, default=8)
+    b.add_argument("--sim-seed", type=int, default=5)
+    b.add_argument("--text", default="the quick brown fox jumps over the lazy dog")
+    b.add_argument("--link", choices=["usb", "ble"], default="ble")
+    b.set_defaults(func=bench)

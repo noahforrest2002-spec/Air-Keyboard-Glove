@@ -12,13 +12,7 @@ from glove.dsp.quality import channel_quality
 from glove.protocol.packet import SeqTracker
 
 STUBS = {
-    "record": "Record a labelled session to HDF5 (phase 1)",
-    "label": "Run MediaPipe camera labelling on a session (phase 4)",
-    "train": "Train a decoder from recorded sessions (phase 1)",
-    "calibrate": "Run the 2-minute per-wearing calibration (phase 1)",
-    "run": "Live decoding to virtual keyboard/mouse (phase 1-2)",
-    "replay": "Feed a recorded session through the live path",
-    "bench": "Measure per-stage latency",
+    "label": "Run MediaPipe camera labelling on a session (phase 4; needs a webcam)",
 }
 
 
@@ -30,6 +24,11 @@ def stream(args: argparse.Namespace) -> int:
         src = SimGlove(n_channels=args.channels, sample_rate_hz=args.rate)
         frames = src.frames(realtime=not args.fast, duration_s=args.duration)
         reader = None
+    elif args.ble is not None:
+        from glove.transport.ble import BleGlove
+
+        src = BleGlove(args.ble or None).start()
+        frames, reader = src.frames(), None
     else:
         from glove.transport.serial import SerialGlove
 
@@ -118,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     src = s.add_mutually_exclusive_group()
     src.add_argument("--port", default="auto", help="serial port, e.g. /dev/ttyACM0 (default: auto)")
     src.add_argument("--sim", action="store_true", help="use the synthetic glove instead of hardware")
+    src.add_argument("--ble", nargs="*", metavar="NAME", help="connect over Bluetooth (optionally by name)")
     s.add_argument("--baud", type=int, default=921600)
     s.add_argument("--rate", type=int, default=2000, help="EMG sample rate in Hz")
     s.add_argument("--channels", type=int, default=4, help="channels for --sim")
@@ -161,6 +161,10 @@ def main(argv: list[str] | None = None) -> int:
     ex.add_argument("checkpoint")
     ex.add_argument("--out", default="models/encoder.onnx")
     ex.set_defaults(func=export)
+
+    from glove.commands import register
+
+    register(sub)
 
     for name, help_text in STUBS.items():
         sub.add_parser(name, help=help_text).set_defaults(func=None)
