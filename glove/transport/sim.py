@@ -127,6 +127,7 @@ class SimGlove:
         self.clock_offset_us = clock_offset_us
         self.drift = drift_rad_per_s
         self.slip_p = slip_p
+        self.slip_rng = np.random.default_rng(None if seed is None else seed + 991)  # slips vary independently
         self._t = 0  # samples generated so far
         self._seq = 0
         self._sos = signal.butter(4, [30, 300], btype="bandpass", fs=sample_rate_hz, output="sos")
@@ -220,13 +221,14 @@ class SimGlove:
                                "dyaw": a.dyaw, "dpitch": a.dpitch, "curl": a.curl, "spread": a.spread})
 
     def _slip(self, fingers: tuple[int, ...]) -> tuple[int, ...]:
-        if not self.slip_p or self.rng.random() >= self.slip_p:
+        r = self.slip_rng
+        if not self.slip_p or r.random() >= self.slip_p:
             return fingers
         if len(fingers) > 1:  # one finger doesn't make it
-            drop = fingers[int(self.rng.integers(0, len(fingers)))]
+            drop = fingers[int(r.integers(0, len(fingers)))]
             return tuple(f for f in fingers if f != drop)
         f = fingers[0]  # a neighbour comes along
-        n = f + (1 if f < 4 and (f == 0 or self.rng.random() < 0.5) else -1)
+        n = f + (1 if f < 4 and (f == 0 or r.random() < 0.5) else -1)
         return tuple(sorted({f, n}))
 
     # ----- signal generation -------------------------------------------------

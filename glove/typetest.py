@@ -204,11 +204,14 @@ def run_sim(phrases: list[str], profiles: list, typing: str = "chord", correct: 
                                 seed=seed + 100 * h, tap_rate_hz=0, slip_p=slip_p)
         if typing == "chord":
             g = mk(1)
+            g.slip_rng = np.random.default_rng([seed, i])  # different slips in every phrase
             acts = script_for_text(phrase + "\n", start=0.8, gap=gap, unpause=False)
             g.script(acts)
             frames, clock = g.frames(realtime=False, duration_s=acts[-1].t + 1.0), g
         else:
             pair = SimPair(mk(0), mk(1))
+            pair.left.slip_rng = np.random.default_rng([seed, i, 0])
+            pair.right.slip_rng = np.random.default_rng([seed, i, 1])
             acts = script_for_air_text(phrase + "\n", start=0.8, gap=gap, pose_noise=pose_noise, seed=seed + i)
             pair.left.script(acts[0])
             pair.right.script(acts[1])

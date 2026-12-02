@@ -7,6 +7,7 @@ Input gloves that replace the keyboard and mouse. A forearm sEMG band reads inte
 - Wire protocol: [docs/protocol.md](docs/protocol.md)
 - Firmware and wiring: [firmware/README.md](firmware/README.md)
 - Pretraining on public sEMG datasets: [docs/pretraining.md](docs/pretraining.md)
+- Third-party data: [NOTICE](NOTICE)
 
 ## Hardware: the £289 build
 
@@ -29,12 +30,12 @@ Software is written and tested against the simulator for every phase below. **No
 
 | Phase | Hardware | Software |
 |---|---|---|
-| **1. EMG test, one arm (4 ch)** | ESP32-S3, 4 BisCutes | Firmware; `glove stream`, `view`, `record`, `calibrate`, `train`, `replay`, `bench`; tap decoder |
+| **1. EMG test, one arm (4 ch)** | ESP32-S3, 4 BisCutes | Firmware; `glove stream`, `view`, `record`, `calibrate`, `train`, `replay`, `bench`; tap decoder; camera labelling (`glove label`, webcam) |
 | 1b. 8 channels | 4 more BisCutes | 8-channel firmware build |
 | 2. Air mouse | BNO085 | Firmware driver (untested); cursor with smoothing, clutch and clicks; keyboard/mouse output |
 | 3. String reels | Pots + reels | Firmware driver (untested); pot calibration; pots confirm EMG taps |
-| 4. Finger IMUs | LSM6DS3 ×4 + mux | Firmware driver and BLE (untested); IMU offsets recorded. Camera labelling and a fused model not started. |
-| 5. Second glove | Everything again | Two gloves typing together works in the simulator. BLE keyboard from the ESP32 itself not started. |
+| 4. Finger IMUs | LSM6DS3 ×4 + mux | Firmware driver and BLE (untested); **air keyboard** (pot curl + IMU angle pick the key) with word correction; `glove typetest` |
+| 5. Second glove | Everything again | Two gloves typing together works in the simulator; the glove as a Bluetooth keyboard/mouse (`stage5_ble_hid`, untested) |
 
 ## Quick start
 
@@ -72,11 +73,12 @@ uv run glove pretrain --config config/pretrain.yaml --data-root data
 | `glove/pretrain` | Dataset loaders, glove-style transform, multi-task pretraining, linear probe, downloads |
 | `glove/bus`, `glove/record` | Clock sync, frame hub, HDF5 sessions |
 | `glove/calib` | Guided calibration and per-user profiles |
-| `glove/intent` | Gesture voting, chord typing + keymap, cursor, modes and the pause safety stop |
-| `glove/hid` | Keyboard/mouse output: uinput (Linux), pynput, or a recording sink |
+| `glove/intent` | Gesture voting, chord typing + keymap, air keyboard, word correction, cursor, modes and the pause safety stop |
+| `glove/hid` | Keyboard/mouse output: uinput (Linux), pynput, the glove itself as a Bluetooth keyboard, or a recording sink |
 | `glove/run.py` | The live pipeline |
 | `glove/ui` | Live signal viewer: window (pyqtgraph) and terminal versions |
-| `glove/label` | Planned: camera labelling (needs a webcam) |
+| `glove/label` | Camera labelling: MediaPipe hand tracking, tap detection, tuning against keyboard presses, alignment with EMG |
+| `glove/typetest.py` | Typing test: WPM and error rates (simulated or live) |
 
 ## Safety
 
