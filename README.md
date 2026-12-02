@@ -29,7 +29,7 @@ Software is written and tested against the simulator for every phase below. **No
 
 | Phase | Hardware | Software |
 |---|---|---|
-| **1. EMG test, one arm (4 ch)** | ESP32-S3, 4 BisCutes | Firmware; `glove stream`, `record`, `calibrate`, `train`, `replay`, `bench`; tap decoder |
+| **1. EMG test, one arm (4 ch)** | ESP32-S3, 4 BisCutes | Firmware; `glove stream`, `view`, `record`, `calibrate`, `train`, `replay`, `bench`; tap decoder |
 | 1b. 8 channels | 4 more BisCutes | 8-channel firmware build |
 | 2. Air mouse | BNO085 | Firmware driver (untested); cursor with smoothing, clutch and clicks; keyboard/mouse output |
 | 3. String reels | Pots + reels | Firmware driver (untested); pot calibration; pots confirm EMG taps |
@@ -43,6 +43,7 @@ uv sync --extra stage1
 uv run pytest
 uv run glove stream --sim                  # synthetic glove, no hardware needed
 uv run glove stream --port /dev/ttyACM0    # real glove, flashed with firmware/ (through the isolator)
+uv run glove view --sim                    # live signal viewer (uv sync --extra viewer)
 uv run glove calibrate --sim --fast --quiet --user sim
 uv run glove run --sim --fast --profile profiles/sim/profile.joblib --type-text "hello world"
 ```
@@ -74,7 +75,8 @@ uv run glove pretrain --config config/pretrain.yaml --data-root data
 | `glove/intent` | Gesture voting, chord typing + keymap, cursor, modes and the pause safety stop |
 | `glove/hid` | Keyboard/mouse output: uinput (Linux), pynput, or a recording sink |
 | `glove/run.py` | The live pipeline |
-| `glove/label`, `glove/ui` | Planned: camera labelling (needs a webcam), live viewer |
+| `glove/ui` | Live signal viewer: window (pyqtgraph) and terminal versions |
+| `glove/label` | Planned: camera labelling (needs a webcam) |
 
 ## Safety
 

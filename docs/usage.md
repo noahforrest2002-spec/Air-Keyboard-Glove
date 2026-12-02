@@ -1,6 +1,6 @@
 # Using the glove software
 
-The everyday loop is **calibrate → run**. Recording, replaying, training and benchmarking help with development. Every command also works with `--sim`, a simulated glove, so you can try it all before the hardware arrives.
+The everyday loop is **calibrate → run**, with `glove view` to check the signals first. Recording, replaying, training and benchmarking help with development. Every command also works with `--sim`, a simulated glove, so you can try it all before the hardware arrives.
 
 ```bash
 uv sync --extra stage1
@@ -17,6 +17,28 @@ Every command takes one of these sources:
 | `--port /dev/ttyACM0` (or nothing, to auto-detect) | Glove over USB, **through the ADuM3160 isolator** |
 | `--ble` (optionally `--ble AirGlove-R`) | Glove over Bluetooth |
 | `--sim` | Simulated glove. Add `--fast` to run faster than real time. `--sim-seed` picks a different simulated person. |
+
+## 0. Watch the signals (while placing electrodes and wiring sensors)
+
+```bash
+uv sync --extra viewer
+```
+
+```bash
+uv run glove view --port /dev/ttyACM0
+```
+
+The window shows:
+- **EMG traces:** the last 5 s of filtered EMG, one trace per channel. Taps should show as clear bursts on a flat line.
+- **Channel level:** each channel's level, coloured by health:
+  - green: ok
+  - amber: mains hum, usually poor electrode contact
+  - red: saturated (gain too high, or the board's output is outside 0–3.1 V) or flat (lead off, or the board isn't powered)
+- **Status line:** frames/s, dropped and corrupted frames, and which channels to fix.
+- **Finger activations:** add `--profile profiles/me/profile.joblib` after calibrating.
+- **Pots and orientation:** string-reel pot readings and hand orientation, once those sensors are wired.
+
+Move an electrode, watch its trace and colour change, and repeat until every channel is green and taps stand out. No screen (e.g. over SSH)? `--text` draws the same information in the terminal. `--sim` shows a simulated glove.
 
 ## 1. Calibrate (about 2 minutes, each time you put the glove on)
 

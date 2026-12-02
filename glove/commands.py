@@ -24,13 +24,18 @@ def add_source_args(p: argparse.ArgumentParser, sim_default_channels: int = 8) -
     p.add_argument("--fast", action="store_true", help="with --sim, run faster than real time")
 
 
-def open_source(args, sensors=SIM_SENSORS):
-    """Returns (frames iterator, simulated glove or None, closer)."""
+def open_source(args, sensors=SIM_SENSORS, sim_random_taps: float = 0.0):
+    """Returns (frames iterator, simulated glove or None, closer).
+
+    The simulated glove does nothing unless scripted or prompted, or ``sim_random_taps``
+    (taps per second) is set.
+    """
     if args.sim:
         from glove.transport.sim import SimGlove
 
-        g = SimGlove(n_channels=args.channels, sensors=sensors, seed=args.sim_seed, tap_rate_hz=0.0)
-        g.scripted = True  # nothing happens unless scripted or prompted
+        g = SimGlove(n_channels=args.channels, sensors=sensors, seed=args.sim_seed,
+                     tap_rate_hz=sim_random_taps, drift_rad_per_s=0.2 if sim_random_taps else 0.02)
+        g.scripted = not sim_random_taps
         return g.frames(realtime=not args.fast), g, lambda: None
     if args.ble is not None:
         from glove.transport.ble import BleGlove
@@ -41,6 +46,7 @@ def open_source(args, sensors=SIM_SENSORS):
 
     s = SerialGlove(args.port, args.baud)
     print(f"Reading {s.port}")
+    args.serial_reader = s.reader  # lets the viewer show corrupted-frame counts
     return s.frames(), None, s.close
 
 
@@ -284,6 +290,43 @@ def bench(args) -> int:
     return 0
 
 
+# ----- view ------------------------------------------------------------------
+def view(args) -> int:
+    from glove.ui.model import ViewerModel
+
+    profile = None
+    if args.profile:
+        from glove.calib.protocol import Profile
+
+        profile = Profile.load(args.profile)
+    frames, sim, close = open_source(args, sim_random_taps=1.5)
+    reader = getattr(args, "serial_reader", None)
+    model = ViewerModel(seconds=args.seconds, mains_hz=args.mains, profile=profile)
+    use_text = args.text
+    if not use_text:
+        try:
+            from glove.ui.live_view import run_window
+        except ImportError as e:
+            print(f"no window available ({e}); install it with `uv sync --extra viewer`, "
+                  "showing the terminal view instead")
+            use_text = True
+    try:
+        if use_text:
+            from glove.ui.text_view import run_text
+
+            run_text(frames, model, duration=args.duration, sim=sim, reader=reader)
+        elif args.screenshot and sim is not None and args.fast:
+            run_window(frames, model, screenshot=args.screenshot, feed_seconds=args.duration or 6.0)
+            print(f"saved {args.screenshot}")
+        else:
+            run_window(frames, model, duration=args.duration, screenshot=args.screenshot, reader=reader)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        close()
+    return 0
+
+
 # ----- argparse wiring -------------------------------------------------------
 def register(sub) -> None:
     r = sub.add_parser("record", help="Record a session to HDF5")
@@ -330,6 +373,16 @@ def register(sub) -> None:
     p.add_argument("--start-mode", choices=["paused", "cursor", "typing"], default="typing")
     p.add_argument("--realtime", action="store_true")
     p.set_defaults(func=replay)
+
+    v = sub.add_parser("view", help="Live signal viewer: EMG traces, channel health, fingers, pots, orientation")
+    add_source_args(v)
+    v.add_argument("--profile", help="show finger activations from this calibrated profile")
+    v.add_argument("--seconds", type=float, default=5.0, help="how much EMG history to show")
+    v.add_argument("--mains", type=float, default=50.0)
+    v.add_argument("--text", action="store_true", help="terminal view instead of a window")
+    v.add_argument("--duration", type=float, help="close after this many seconds")
+    v.add_argument("--screenshot", help="save a PNG of the window (with --sim --fast: after --duration s of data)")
+    v.set_defaults(func=view)
 
     b = sub.add_parser("bench", help="Measure processing time and tap-to-key latency on the simulator")
     b.add_argument("--profile")
